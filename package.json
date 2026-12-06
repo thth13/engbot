@@ -10,6 +10,7 @@
     "start:bot": "npm run start --workspace @engbot/bot",
     "lint": "eslint .",
     "telegram:setup": "node scripts/telegram-setup.mjs",
+    "telegram:broadcast": "npm run broadcast --workspace @engbot/bot --",
     "db:indexes": "node --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/mongo-indexes.mjs",
     "format": "prettier --write ."
   },

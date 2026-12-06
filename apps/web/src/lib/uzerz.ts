@@ -15,6 +15,87 @@ const querySchema = z.object({
   dateTo: adminDateSchema.default(""),
 });
 
+// Midnight in Kyiv separates registrations through November 30 from December visits.
+const decemberStart = new Date("2026-12-01T00:00:00+02:00");
+const legacyActiveUsers: Document[] = [
+  { $match: { createdAt: { $lt: decemberStart } } },
+  {
+    $lookup: {
+      from: "eventLogs",
+      localField: "_id",
+      foreignField: "userId",
+      pipeline: [
+        {
+          $match: {
+            event: { $in: ["web_app_open", "web_app_authenticated"] },
+            createdAt: { $gte: decemberStart },
+          },
+        },
+        { $sort: { createdAt: -1 } },
+        { $limit: 1 },
+        { $project: { _id: 0, createdAt: 1 } },
+      ],
+      as: "webVisit",
+    },
+  },
+  {
+    $set: {
+      lastVisitAt: {
+        $max: [
+          "$bot.lastContactAt",
+          { $arrayElemAt: ["$webVisit.createdAt", 0] },
+        ],
+      },
+      username: {
+        $cond: [
+          { $ifNull: ["$username", false] },
+          { $concat: ["@", "$username"] },
+          { $ifNull: ["$name", "$_id"] },
+        ],
+      },
+    },
+  },
+  { $match: { lastVisitAt: { $gte: decemberStart } } },
+];
+
+const legacyActiveUserTotals: Document[] = [
+  {
+    $lookup: {
+      from: "messages",
+      localField: "_id",
+      foreignField: "userId",
+      pipeline: [{ $count: "total" }],
+      as: "messageStats",
+    },
+  },
+  {
+    $lookup: {
+      from: "aiUsage",
+      localField: "_id",
+      foreignField: "userId",
+      pipeline: [
+        {
+          $group: {
+            _id: null,
+            inputTokens: { $sum: "$inputTokens" },
+            outputTokens: { $sum: "$outputTokens" },
+          },
+        },
+        { $project: { total: { $add: ["$inputTokens", "$outputTokens"] } } },
+      ],
+      as: "tokenStats",
+    },
+  },
+  {
+    $set: {
+      totalTokens: { $ifNull: [{ $arrayElemAt: ["$tokenStats.total", 0] }, 0] },
+      totalMessages: {
+        $ifNull: [{ $arrayElemAt: ["$messageStats.total", 0] }, 0],
+      },
+    },
+  },
+];
+
 export async function readAdminData(body: unknown): Promise<AdminData> {
   const input = querySchema.parse(body);
   const table = adminTables.find((item) => item.key === input.table);
@@ -54,7 +135,9 @@ export async function readAdminData(body: unknown): Promise<AdminData> {
     });
   const { client: _client, ...collections } = await database();
   void _client;
-  const collection = collections[table.key as keyof typeof collections];
+  const isLegacyActive = table.key === "legacyActiveUsers";
+  const collectionKey = isLegacyActive ? "users" : table.key;
+  const collection = collections[collectionKey as keyof typeof collections];
   const prepare: Document[] =
     table.key === "trialUsage"
       ? [
@@ -138,7 +221,11 @@ export async function readAdminData(body: unknown): Promise<AdminData> {
           ...(hasDateFilter ? [{ $match: { totalMessages: { $gt: 0 } } }] : []),
         ]
       : [];
-  const filtered = [...prepare, { $match: match }, ...messages];
+  const filtered = [
+    ...(isLegacyActive ? legacyActiveUsers : prepare),
+    { $match: match },
+    ...messages,
+  ];
   const [totals, counts] = await Promise.all([
     collection
       .aggregate<{ total: number }>([...filtered, { $count: "total" }], {
@@ -183,6 +270,7 @@ export async function readAdminData(body: unknown): Promise<AdminData> {
         { $sort: { [table.sort]: direction, _id: direction } },
         { $skip: page * input.pageSize },
         { $limit: input.pageSize },
+        ...(isLegacyActive ? legacyActiveUserTotals : []),
         {
           $project: Object.fromEntries(
             table.columns.map((column) => [column.key, 1]),

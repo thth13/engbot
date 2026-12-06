@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "node --watch --import ./src/env.mjs --import tsx src/server.ts",
-    "start": "node --import ./src/env.mjs --import tsx src/server.ts"
+    "start": "node --import ./src/env.mjs --import tsx src/server.ts",
+    "broadcast": "node --import ./src/env.mjs --import tsx src/broadcast.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

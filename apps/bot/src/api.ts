@@ -2,6 +2,7 @@ export class TelegramDeliveryError extends Error {
   constructor(
     public code: number,
     public retryAfter = 60,
+    public description?: string,
   ) {
     super(`Telegram delivery failed (${code})`);
   }
@@ -17,7 +18,7 @@ export async function telegramCall(
     {
       method: "POST",
       headers: multipart ? undefined : { "content-type": "application/json" },
-    signal: AbortSignal.timeout(timeout),
+      signal: AbortSignal.timeout(timeout),
       body: multipart ? body : JSON.stringify(body),
     },
   );
@@ -26,6 +27,7 @@ export async function telegramCall(
     throw new TelegramDeliveryError(
       result.error_code || response.status,
       result.parameters?.retry_after || 60,
+      result.description,
     );
   return result.result;
 }

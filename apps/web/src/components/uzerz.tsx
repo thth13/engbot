@@ -70,6 +70,7 @@ export function Uzerz() {
   const dateToInput = useRef<HTMLInputElement>(null);
   const table = adminTables.find((t) => t.key === view.table)!;
   const isAnalytics = table.key === "analytics";
+  const isLegacyActive = table.key === "legacyActiveUsers";
   const hasDateFilter =
     table.key === "trialUsage" && Boolean(view.dateFrom || view.dateTo);
 
@@ -249,7 +250,9 @@ export function Uzerz() {
                 ? "Daily retention for the last 30 completed days. Today is excluded."
                 : table.key === "trialUsage"
                   ? `One row per user. Saved user messages across all plans · ${hasDateFilter ? `${view.dateFrom || "Beginning"} – ${view.dateTo || "Present"}` : "All dates"}. Dates use Kyiv time.`
-                  : "Scroll horizontally to see every column."}
+                  : isLegacyActive
+                    ? "Registered by Nov 30, 2026 and active since Dec 1, 2026 in Kyiv time. Saved messages and recorded AI tokens are counted across all dates."
+                    : "Scroll horizontally to see every column."}
             </p>
           </div>
           <Button className="secondary small" busy={busy} onClick={refresh}>
@@ -271,9 +274,11 @@ export function Uzerz() {
                     value={query}
                     maxLength={150}
                     placeholder={
-                      table.key === "users" || table.key === "trialUsage"
-                        ? "Name or Telegram ID"
-                        : "Telegram ID or table text"
+                      isLegacyActive
+                        ? "Username, name or Telegram ID"
+                        : table.key === "users" || table.key === "trialUsage"
+                          ? "Name or Telegram ID"
+                          : "Telegram ID or table text"
                     }
                     onChange={(event) => {
                       setQuery(event.target.value);
@@ -437,7 +442,7 @@ export function Uzerz() {
           ) : !data?.rows.length ? (
             <Empty
               title={
-                committedQuery || hasDateFilter
+                committedQuery || hasDateFilter || isLegacyActive
                   ? "No matching records"
                   : "No records yet"
               }
@@ -446,7 +451,9 @@ export function Uzerz() {
                 ? "Try another date range, choose All dates or clear the search field."
                 : committedQuery
                   ? "Try another search or clear the search field."
-                  : `Saved ${table.label.toLowerCase()} will appear here.`}
+                  : isLegacyActive
+                    ? "No users registered by Nov 30, 2026 have a recorded visit since Dec 1, 2026."
+                    : `Saved ${table.label.toLowerCase()} will appear here.`}
             </Empty>
           ) : (
             <div

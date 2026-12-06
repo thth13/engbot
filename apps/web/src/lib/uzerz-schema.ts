@@ -45,6 +45,19 @@ export const adminTables: AdminTable[] = [
     ],
   },
   {
+    key: "legacyActiveUsers",
+    label: "Legacy latest active users",
+    sort: "lastVisitAt",
+    search: ["_id", "username", "name"],
+    columns: [
+      { key: "username", label: "Username" },
+      { ...created, label: "Registered" },
+      { key: "totalTokens", label: "Total AI tokens" },
+      { key: "totalMessages", label: "Total messages" },
+      { key: "lastVisitAt", label: "Last visit", date: true },
+    ],
+  },
+  {
     key: "users",
     label: "Users",
     sort: "createdAt",

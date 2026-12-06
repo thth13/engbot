@@ -96,6 +96,11 @@ export async function database() {
       body: unknown;
       retryAt?: Date;
     }>("telegramInbox"),
+    broadcastDeliveries: db.collection<{
+      _id: string;
+      status: "pending" | "sent" | "unreachable";
+      updatedAt: Date;
+    }>("telegramBroadcastDeliveries", { writeConcern: { w: "majority" } }),
     notifications: db.collection<{ _id: string; createdAt: Date }>(
       "adminNotifications",
     ),
