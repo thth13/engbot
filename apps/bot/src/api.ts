@@ -6,14 +6,18 @@ export class TelegramDeliveryError extends Error {
     super(`Telegram delivery failed (${code})`);
   }
 }
-export async function telegramCall(method: string, body: object | FormData) {
+export async function telegramCall(
+  method: string,
+  body: object | FormData,
+  timeout = 15000,
+) {
   const multipart = body instanceof FormData;
   const response = await fetch(
     `https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/${method}`,
     {
       method: "POST",
       headers: multipart ? undefined : { "content-type": "application/json" },
-      signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(timeout),
       body: multipart ? body : JSON.stringify(body),
     },
   );

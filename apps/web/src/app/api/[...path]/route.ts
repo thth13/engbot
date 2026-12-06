@@ -6,7 +6,6 @@ import { currentUser, telegramLogin } from "@/lib/auth";
 import { TELEGRAM_BOT_USERNAME } from "@/lib/telegram-bot";
 import { database } from "@engbot/core/db";
 import {
-  analyze,
   identity,
   makeExercise,
   newReview,
@@ -16,7 +15,6 @@ import {
 import { settingsSchema, botScheduleSchema } from "@engbot/core/schema";
 import { HttpError } from "@engbot/core/errors";
 import { readAdminData } from "@/lib/uzerz";
-import { eventLoggingEnabled, logEvent } from "@engbot/core/events";
 import { saveWebEvent } from "@/lib/web-event-logging";
 import { notifyAdmins } from "@engbot/core/notifications";
 export const runtime = "nodejs";
@@ -28,10 +26,16 @@ async function handle(
   try {
     const path = (await context.params).path.join("/");
     if (request.method === "GET") {
-      if (path === "config")
+      if (path === "config") {
+        const botUsername =
+          process.env.TELEGRAM_BOT_USERNAME?.trim().replace(/^@/, "") ||
+          TELEGRAM_BOT_USERNAME;
         return NextResponse.json({
-          botUsername: TELEGRAM_BOT_USERNAME,
+          botUsername: /^[a-zA-Z0-9_]{5,32}$/.test(botUsername)
+            ? botUsername
+            : null,
         });
+      }
       if (path === "me")
         return NextResponse.json(await snapshot(await currentUser()), {
           headers: { "Cache-Control": "no-store" },
@@ -140,17 +144,12 @@ async function handle(
     const user = await currentUser();
     const db = await database();
     if (path === "profile") {
-      const settings = {
-        ...settingsSchema.parse(body),
-        timezone: "Asia/Kolkata",
-      };
+      const settings = settingsSchema.parse(body);
       const schedule = z
         .object({ botSchedule: botScheduleSchema.optional() })
         .parse(body).botSchedule;
-      const firstOnboarding = !user.settings;
-      // LOGGING: completion is recorded only after the server validates and saves settings.
-      const result = await db.users.updateOne(
-        firstOnboarding ? { _id: user._id, settings: null } : { _id: user._id },
+      await db.users.updateOne(
+        { _id: user._id },
         {
           $set: {
             settings,
@@ -160,50 +159,26 @@ async function handle(
                   "bot.hour": schedule.hour ?? 19,
                 }
               : {}),
-            ...(firstOnboarding && eventLoggingEnabled()
-              ? {
-                  "onboardingProgress.web": {
-                    status: "completed" as const,
-                    step: 4,
-                    stepName: "completed",
-                    maxStep: 4,
-                    totalSteps: 4,
-                    updatedAt: new Date(),
-                    completedAt: new Date(),
-                  },
-                }
-              : {}),
           },
         },
       );
-      if (firstOnboarding && result.modifiedCount)
-        await logEvent({
-          _id: `web:onboarding:${user._id}:completed`,
-          event: "web_onboarding_completed",
-          source: "Web App",
-          userId: user._id,
-          details: { initial: true, totalSteps: 4 },
-        });
       return NextResponse.json({ ok: true });
-    }
-    if (path === "chat") {
-      const data = z
-        .object({
-          text: z.string().trim().min(1).max(2000),
-          requestId: z.string().uuid(),
-        })
-        .parse(body);
-      return NextResponse.json(await analyze(user, data.text, data.requestId));
     }
     if (path === "practice") {
       const data = z
         .object({
-          sourceType: z.enum(["mistake", "word"]),
+          sourceType: z.enum(["mistake", "word", "lesson"]),
+          requestId: z.string().uuid(),
           sourceId: z.string().max(100).optional(),
         })
         .parse(body);
       return NextResponse.json(
-        await makeExercise(user, data.sourceType, data.sourceId),
+        await makeExercise(
+          user,
+          data.sourceType,
+          data.sourceId,
+          data.requestId,
+        ),
       );
     }
     if (path === "practice/answer") {

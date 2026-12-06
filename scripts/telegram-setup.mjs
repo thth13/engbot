@@ -27,18 +27,31 @@ await call("setChatMenuButton", {
 });
 await call("setMyCommands", {
   commands: [
-    { command: "start", description: "Start" },
-    { command: "topic", description: "New conversation topic" },
-    { command: "premium", description: "Choose a Premium plan" },
+    { command: "start", description: "Continue your lesson" },
+    { command: "plan", description: "Your personal lesson plan" },
+    { command: "goal", description: "Choose a learning goal or a situation to practise" },
+    { command: "lessons_plan", description: "View your lesson plan" },
+    { command: "lesson", description: "Start a new short English lesson" },
+    { command: "topic", description: "Start a new short English lesson" },
+    { command: "balance", description: "Credits balance and Stars top-ups" },
+    {
+      command: "speaking",
+      description: "Reply format · Text or voice",
+    },
+    { command: "text", description: "Use text replies" },
+    { command: "voice", description: "Choose spoken replies" },
     { command: "paysupport", description: "Payment help" },
-    { command: "pause", description: "Turn off daily conversations" },
-    { command: "resume", description: "Turn on daily conversations" },
+    { command: "pause", description: "Turn off lesson reminders" },
+    { command: "resume", description: "Choose a daily lesson reminder" },
     { command: "app", description: "Open the app" },
     { command: "practice", description: "Practice" },
     { command: "mistakes", description: "My mistakes" },
     { command: "words", description: "Vocabulary" },
     { command: "progress", description: "Progress" },
-    { command: "settings", description: "Settings" },
+    {
+      command: "settings",
+      description: "Reply format, language and reminders",
+    },
   ],
 });
 console.log("Menu button and commands configured.");

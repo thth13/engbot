@@ -984,124 +984,6 @@ select {
 .profile-form > .text-link {
   margin-left: 16px;
 }
-.chat-panel {
-  max-width: 850px;
-  padding: 0 26px 12px;
-}
-.coach-label {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 20px 0;
-  border-bottom: 1px solid var(--line);
-}
-.coach-icon {
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 12px;
-  color: var(--primary-text);
-  background: var(--primary-tint);
-}
-.coach-label strong {
-  font-size: 13px;
-}
-.coach-label small {
-  display: block;
-  font-size: 10px;
-  margin-top: 3px;
-}
-.messages {
-  max-height: 58dvh;
-  min-height: 250px;
-  overflow-y: auto;
-  padding: 24px 8px 20px 0;
-  scrollbar-gutter: stable;
-}
-.message-pair {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  margin-bottom: 27px;
-}
-.user-message {
-  border: 1px solid var(--line);
-  align-self: flex-end;
-  background: var(--primary-tint);
-  max-width: 85%;
-  padding: 17px 20px;
-  border-radius: 14px 14px 3px 14px;
-}
-.assistant-message {
-  max-width: 95%;
-  padding: 5px 0;
-}
-.message-label {
-  font-size: 8px;
-  letter-spacing: 1.5px;
-  font-weight: 700;
-  color: var(--muted);
-}
-.messages p {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: 14px;
-  margin-top: 8px;
-}
-.corrections {
-  margin-top: 16px;
-  padding: 16px;
-  background: var(--bg);
-  border-radius: 10px;
-}
-.corrections > div {
-  margin-top: 12px;
-}
-.corrections p {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 7px;
-  font-size: 13px;
-}
-.corrections strong {
-  color: var(--green);
-  font-weight: 600;
-}
-.corrections small {
-  display: block;
-  font-size: 12px;
-  line-height: 1.6;
-  margin-top: 5px;
-}
-.corrections .natural {
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
-  margin-top: 12px;
-  color: var(--primary-text);
-}
-.learn-words {
-  display: flex;
-  gap: 7px;
-  flex-wrap: wrap;
-  margin-top: 14px;
-}
-.composer {
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
-  border-top: 1px solid var(--line);
-  padding-top: 15px;
-}
-.composer textarea {
-  flex: 1;
-  margin: 0;
-}
-.composer .button {
-  height: 46px;
-}
 .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -1197,6 +1079,16 @@ select {
   grid-template-columns: 1fr 1fr;
   gap: 20px;
 }
+.word-suggestions {
+  margin-bottom: 24px;
+}
+.word-suggestions > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.word-suggestions > .helper {
+  margin: 16px 0;
+}
 .word-card {
   margin: 0;
 }
@@ -1229,6 +1121,46 @@ select {
   margin: 0 auto;
   text-align: center;
   padding: 45px;
+}
+.lesson-plan,
+.assigned-practice {
+  margin-bottom: 24px;
+}
+.lesson-plan > p,
+.assigned-practice > p {
+  margin: 12px 0;
+}
+.lesson-plan-list {
+  padding-inline-start: 24px;
+}
+.lesson-plan-list > li {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+.lesson-plan-list h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.lesson-plan .section-heading {
+  flex-wrap: wrap;
+}
+.assigned-practice-list {
+  list-style: none;
+  padding: 0;
+}
+.assigned-practice-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+.assigned-practice-list > li > div {
+  min-width: 0;
+  flex: 1 1 220px;
+  overflow-wrap: anywhere;
 }
 .practice-icon {
   display: flex;
@@ -1668,21 +1600,6 @@ input[type="radio"] {
     display: flex;
     margin: 20px 0 0;
   }
-  .chat-panel {
-    padding: 0 16px 8px;
-  }
-  .messages {
-    max-height: 52dvh;
-  }
-  .composer {
-    gap: 8px;
-  }
-  .composer .button {
-    padding: 12px;
-  }
-  .composer .button span span {
-    display: none;
-  }
   .correction-pair {
     grid-template-columns: 1fr;
     gap: 10px;
@@ -1799,15 +1716,6 @@ input[type="radio"] {
   font-size: 12px;
   margin: 0 0 23px;
 }
-.natural {
-  color: var(--primary-text);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-top: 12px;
-  font-size: 13px;
-}
-
 /* Public browser entry: the same learning notebook, without the app shell. */
 .landing {
   max-width: 1120px;
@@ -1923,7 +1831,8 @@ input[type="radio"] {
   border: 2px solid var(--inverse-line);
   border-radius: 46px;
   background: var(--ink);
-  box-shadow: 0 24px 48px -20px color-mix(in srgb, var(--ink) 28%, transparent),
+  box-shadow:
+    0 24px 48px -20px color-mix(in srgb, var(--ink) 28%, transparent),
     0 0 0 1px var(--field-line);
 }
 .landing-phone-screen {
@@ -2417,6 +2326,127 @@ input[type="radio"] {
   }
 }
 
+/* Learning credits reuse the notebook panels and existing semantic colors. */
+.wallet-link {
+  color: var(--primary-text);
+  font-weight: 700;
+  white-space: nowrap;
+  border-radius: 10px;
+  padding: 6px 8px;
+}
+.wallet-link:hover {
+  background: var(--primary-tint);
+}
+.wallet-panel {
+  margin-bottom: 28px;
+  scroll-margin-top: 24px;
+}
+.wallet-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.wallet-heading h2 {
+  margin: 6px 0 12px;
+  font-size: 30px;
+  font-variant-numeric: tabular-nums;
+}
+.wallet-packs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 20px 0 12px;
+}
+.wallet-pack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px;
+  border: 1px solid var(--field-line);
+  border-radius: 16px;
+  color: var(--ink);
+}
+a.wallet-pack {
+  cursor: pointer;
+}
+a.wallet-pack:hover {
+  background: var(--primary-tint);
+  border-color: var(--primary-text);
+}
+a.wallet-pack:active {
+  background: var(--primary-tint);
+}
+.wallet-rates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 24px;
+  margin: 24px 0 12px;
+}
+.wallet-rates > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+}
+.wallet-rates dd {
+  margin: 0;
+  font-weight: 700;
+}
+.wallet-history {
+  margin-top: 20px;
+}
+.wallet-history summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 8px 0;
+}
+.wallet-history summary:hover {
+  color: var(--primary-text);
+}
+.wallet-history ul {
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+  max-height: 340px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.wallet-history li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.wallet-history small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+}
+.wallet-history strong {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 760px) {
+  .wallet-packs,
+  .wallet-rates {
+    grid-template-columns: 1fr;
+  }
+  .topbar > div {
+    gap: 8px;
+  }
+  .wallet-link {
+    font-size: 12px;
+    padding: 4px;
+  }
+  .topbar .xp {
+    display: none;
+  }
+}
 
 .admin-analytics-summary {
   margin: 0 0 24px;

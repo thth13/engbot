@@ -6,10 +6,14 @@
   "exports": {
     "./ai": "./src/ai.ts",
     "./billing": "./src/billing.ts",
+    "./pricing": "./src/pricing.ts",
+    "./usage": "./src/usage.ts",
     "./db": "./src/db.ts",
     "./events": "./src/events.ts",
+    "./goals": "./src/goals.ts",
     "./errors": "./src/errors.ts",
     "./learning": "./src/learning.ts",
+    "./translations": "./src/translations.ts",
     "./notifications": "./src/notifications.ts",
     "./schema": "./src/schema.ts",
     "./users": "./src/users.ts"

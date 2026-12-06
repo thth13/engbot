@@ -5,7 +5,6 @@ import { Check, ChevronDown, X } from "lucide-react";
 
 const languages = [
   "Ukrainian",
-  "Russian",
   "English",
   "Belarusian",
   "Polish",
