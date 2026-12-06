@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { closeDatabase, database } from "@engbot/core/db";
 import { runConversations } from "./conversations";
 import { pollTelegram } from "./polling";
+import { waitForAdminNotifications } from "./telegram";
 
 for (const name of [
   "APP_URL",
@@ -51,9 +52,10 @@ async function shutdown(code = 0) {
   deadline.unref();
   const closed = new Promise<void>((resolve) => server.close(() => resolve()));
   try {
-    await Promise.all([polling, conversations, closed]);
+    const results = await Promise.allSettled([polling, conversations, closed]);
+    await waitForAdminNotifications();
     await closeDatabase();
-    process.exit(code);
+    process.exit(results.some((result) => result.status === "rejected") ? 1 : code);
   } catch {
     process.exit(1);
   }

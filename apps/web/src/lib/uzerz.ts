@@ -244,7 +244,10 @@ async function readAnalytics(
   const firstDay = shiftDay(today, -31);
   const [onboarded, totals, activity] = await Promise.all([
     users.countDocuments(
-      { settings: { $exists: true, $ne: null } },
+      {
+        settings: { $exists: true, $ne: null },
+        profileAutoInitialized: { $ne: true },
+      },
       { maxTimeMS: 10000 },
     ),
     messages

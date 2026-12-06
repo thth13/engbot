@@ -12,7 +12,6 @@ export async function runConversations(signal: AbortSignal) {
       const eligible = {
         "bot.enabled": true,
         "bot.chatId": { $exists: true },
-        "bot.draft": { $exists: false },
         settings: { $ne: null },
         "bot.lastContactAt": { $lte: inactiveBefore },
         $or: [
@@ -46,13 +45,10 @@ export async function runConversations(signal: AbortSignal) {
           if (!claim.modifiedCount) continue;
           try {
             const id = `daily:${user._id}:${day}`;
-            const prompts = [
-              "Ready for a little English practice? Tell me one good thing about your day. Reply when you’re ready — this reminder is free. Text replies cost 5 credits.",
-              "A quick English question: what would you like to do this weekend? This reminder is free. Reply whenever you like (5 credits for a text reply).",
-              "Time for a little practice? Tell me about something you learned recently. This reminder is free; a text conversation reply costs 5 credits.",
-            ];
             const text =
-              prompts[Math.floor(Date.parse(day) / 86400000) % prompts.length];
+              user.lesson && !user.lesson.completedAt
+                ? `Your lesson “${user.lesson.plan.title}” is saved. Have a moment to finish the next exercise? Send /start to continue.\n\n/pause turns reminders off.`
+                : `Ready for a short English lesson? We’ll look at one useful idea, then practice it together. Send /start to pick up where you left off.\n\n/pause turns reminders off.`;
             if (signal.aborted) break;
             // Recheck activity and preferences before delivery. Reserve the day before
             // delivery: an ambiguous network timeout must not trigger duplicate nudges.
@@ -60,7 +56,6 @@ export async function runConversations(signal: AbortSignal) {
               {
                 _id: user._id,
                 "bot.enabled": true,
-                "bot.draft": { $exists: false },
                 "bot.lastContactAt": { $lte: inactiveBefore },
                 "bot.leaseUntil": leaseUntil,
                 "bot.hour": user.bot?.hour ?? 19,
@@ -69,7 +64,24 @@ export async function runConversations(signal: AbortSignal) {
               { $set: { "bot.lastPromptDay": day } },
             );
             if (!reserved.modifiedCount) continue;
-            await sendBotReply(user.bot!.chatId, { text }, id);
+            await sendBotReply(
+              user.bot!.chatId,
+              {
+                text,
+                voice: false,
+                reply_markup: {
+                  inline_keyboard: [
+                    [
+                      {
+                        text: "Continue lesson",
+                        callback_data: "lesson:continue",
+                      },
+                    ],
+                  ],
+                },
+              },
+              id,
+            );
             await db.starters.updateOne(
               { _id: id },
               {

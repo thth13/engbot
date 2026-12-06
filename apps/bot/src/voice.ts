@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { database } from "@engbot/core/db";
 import type { BotReply } from "@engbot/core/schema";
 import { telegramCall } from "./api";
+import { sendTextWithNavigation } from "./keyboard";
 import {
   reserveVoiceTime,
   releaseVoiceTime,
@@ -24,6 +25,52 @@ import {
   pointsToUnits,
 } from "@engbot/core/pricing";
 import { recordUsage, usageContext } from "@engbot/core/usage";
+import { saveTranslationSource } from "@engbot/core/translations";
+
+const translationButton = (id: string) => ({
+  text: "Show translation",
+  callback_data: `translate:${id}`,
+});
+
+// Saved lesson replies can predate the quieter copy. Remove only our retired
+// boilerplate on delivery, preserving exercises and messages about payments.
+function withoutLessonPriceReminders(text: string) {
+  return text
+    .replace(/Teaching replies cost \d+ credits\.[ \t]*/g, "")
+    .replace(/ Opening is free; checking costs \d+ credits\./g, "")
+    .replace(
+      / Opening assigned exercises is free; checking an answer costs \d+ credits\./g,
+      "",
+    )
+    .replace(
+      /Send \/lesson to continue an unfinished lesson for free or start the next topic \(\d+ credits\)\./g,
+      "Send /lesson to continue your lesson or start the next topic.",
+    )
+    .replace(
+      /\/plan shows this list again for free\./g,
+      "/plan shows this list again.",
+    )
+    .replace(
+      /Send \/lesson for the next topic \(\d+ credits to start; \d+ per teaching reply\)\./g,
+      "Send /lesson for the next topic.",
+    )
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function textChunks(text: string) {
+  const chunks: string[] = [];
+  while (text.length > 4000) {
+    const newline = text.lastIndexOf("\n", 4000);
+    let end = newline > 2000 ? newline + 1 : 4000;
+    const last = text.charCodeAt(end - 1);
+    if (last >= 0xd800 && last <= 0xdbff) end--;
+    chunks.push(text.slice(0, end));
+    text = text.slice(end);
+  }
+  if (text) chunks.push(text);
+  return chunks;
+}
 
 // Opus granule positions use a 48 kHz clock, including encoder pre-skip.
 function opusDuration(audio: ArrayBuffer) {
@@ -109,7 +156,11 @@ type SavedVoice = {
   audio?: Binary;
 };
 
-async function deliverVoice(saved: SavedVoice): Promise<boolean> {
+async function deliverVoice(
+  saved: SavedVoice,
+  translationId?: string,
+  inlineActions?: BotReply["reply_markup"],
+): Promise<boolean> {
   const db = await database();
   const found = await db.users.findOne({ "bot.chatId": saved.chatId });
   if (!found) return false;
@@ -164,10 +215,12 @@ async function deliverVoice(saved: SavedVoice): Promise<boolean> {
         inline_keyboard: [
           [
             {
-              text: "📄 Show text · free",
+              text: "📄 Show text",
               callback_data: `voice:text:${saved._id}`,
             },
           ],
+          ...(inlineActions?.inline_keyboard || []),
+          ...(translationId ? [[translationButton(translationId)]] : []),
         ],
       }),
     );
@@ -201,8 +254,25 @@ export async function sendBotReply(
   reply: BotReply,
   sourceId: string,
 ) {
-  const { text, feedbackText, reply_markup } = reply;
+  const { feedbackText, reply_markup } = reply;
+  const text = reply.translatable
+    ? withoutLessonPriceReminders(reply.text)
+    : reply.text;
   const db = await database();
+  const recipient = reply.translatable
+    ? await db.users.findOne({ "bot.chatId": chatId })
+    : null;
+  const translationId = recipient
+    ? await saveTranslationSource(recipient._id, text)
+    : undefined;
+  const markup = translationId
+    ? {
+        inline_keyboard: [
+          ...(reply_markup?.inline_keyboard || []),
+          [translationButton(translationId)],
+        ],
+      }
+    : reply_markup;
   const canSpeak = !!reply.voice && text.length <= MAX_SPEECH_CHARACTERS;
   let saved: SavedVoice | null = null;
   if (canSpeak) {
@@ -217,18 +287,26 @@ export async function sendBotReply(
     );
     saved = await db.voiceReplies.findOne({ _id: id });
   }
-  const sendText = (note = "") =>
-    telegramCall("sendMessage", {
-      chat_id: chatId,
-      text: [text, feedbackText, note]
-        .filter(Boolean)
-        .join("\n\n")
-        .slice(0, 4096),
-      ...(reply_markup ? { reply_markup } : {}),
-    });
+  const sendText = async (note = "") => {
+    const chunks = textChunks(
+      [text, feedbackText, note].filter(Boolean).join("\n\n"),
+    );
+    await sendTextWithNavigation(
+      chatId,
+      chunks,
+      markup,
+      reply.replyToMessageId,
+    );
+  };
   if (!reply.voice || !saved) return sendText();
+  const assessmentActions = reply_markup?.inline_keyboard.some((row) =>
+    row.some((button) => button.callback_data?.startsWith("intro:")),
+  )
+    ? reply_markup
+    : undefined;
   try {
-    if (!(await deliverVoice(saved))) return sendText();
+    if (!(await deliverVoice(saved, translationId, assessmentActions)))
+      return sendText();
   } catch (error) {
     // A settled/held operation may already have delivered audio. Let the outer
     // inbox retry database failures rather than silently refunding delivered work.
@@ -245,11 +323,15 @@ export async function sendBotReply(
         : "Voice is unavailable; here is your text reply. No voice credits were charged.",
     );
   }
-  if (feedbackText)
-    await telegramCall("sendMessage", {
-      chat_id: chatId,
-      text: feedbackText.slice(0, 4096),
-    });
+  if (feedbackText || (reply_markup && !assessmentActions))
+    await sendTextWithNavigation(
+      chatId,
+      textChunks(
+        feedbackText ||
+          "Your lesson plan and practice are available in the app.",
+      ),
+      reply_markup,
+    );
 }
 
 export async function showVoiceText(
@@ -262,12 +344,17 @@ export async function showVoiceText(
     _id: data.slice("voice:text:".length),
     chatId,
   });
-  await telegramCall("sendMessage", {
-    chat_id: chatId,
-    text: saved?.text || "This transcript is no longer available.",
-    reply_parameters: {
-      message_id: messageId,
-      allow_sending_without_reply: true,
-    },
-  });
+  const user = saved ? await db.users.findOne({ "bot.chatId": chatId }) : null;
+  const translationId =
+    saved && user
+      ? await saveTranslationSource(user._id, saved.text)
+      : undefined;
+  await sendTextWithNavigation(
+    chatId,
+    textChunks(saved?.text || "This transcript is no longer available."),
+    translationId
+      ? { inline_keyboard: [[translationButton(translationId)]] }
+      : undefined,
+    messageId,
+  );
 }

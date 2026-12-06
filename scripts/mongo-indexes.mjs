@@ -29,6 +29,9 @@ try {
     .collection("exercises")
     .createIndex({ userId: 1, sourceId: 1, attemptedAt: 1 });
   await db
+    .collection("exercises")
+    .createIndex({ userId: 1, sourceType: 1, attemptedAt: 1, createdAt: 1 });
+  await db
     .collection("users")
     .createIndex({ "bot.enabled": 1, "bot.lastContactAt": 1 });
   await db

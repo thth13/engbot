@@ -20,7 +20,7 @@ export function hasPremium(user: User, now = new Date()) {
 }
 export function wantsVoice(user: User) {
   return (
-    (user.settings?.replyMode ?? "voice") === "voice" &&
+    (user.settings?.replyMode ?? "text") === "voice" &&
     (hasPremium(user) || user.settings?.voicePricingVersion === 1)
   );
 }
@@ -46,7 +46,7 @@ export class AccessError extends HttpError {
   ) {
     super(
       402,
-      `This action needs ${formatPoints(requiredUnits)} credits; your available balance is ${formatPoints(availableUnits)}. Open the Telegram bot and send /balance to top up. Text replies cost ${PRICES.text} credits.`,
+      `This action needs ${formatPoints(requiredUnits)} credits; your available balance is ${formatPoints(availableUnits)}. Open the Telegram bot and send /balance to top up.`,
     );
   }
 }
@@ -154,8 +154,6 @@ export async function reserveOperation(
         );
         if (!debit.modifiedCount)
           throw new AccessError(amountUnits, user.balanceUnits || 0);
-      } else if ((user.balanceUnits || 0) < 0 && !hasPremium(user)) {
-        throw new AccessError(0, user.balanceUnits || 0);
       }
       const now = new Date();
       await db.walletOperations.updateOne(

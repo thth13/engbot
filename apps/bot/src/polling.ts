@@ -48,34 +48,60 @@ export async function pollTelegram(
   state: { ready: boolean },
 ) {
   const workerController = new AbortController();
-  const worker = processInbox(
-    AbortSignal.any([signal, workerController.signal]),
-  );
+  const workerSignal = AbortSignal.any([signal, workerController.signal]);
+  const workers = [
+    processInbox(workerSignal, false),
+    processInbox(workerSignal, true),
+  ];
   try {
     await pollUpdates(signal, state);
   } finally {
     workerController.abort();
-    await worker;
+    await Promise.all(workers);
   }
 }
 
-// Persist messages before acknowledgement so slow AI replies cannot delay checkout.
-async function processInbox(signal: AbortSignal) {
+const paymentMessages = [
+  { "body.message.successful_payment": { $exists: true } },
+  { "body.message.refunded_payment": { $exists: true } },
+];
+
+// Purchases and refunds must progress even when lesson delivery is stalled.
+async function processInbox(signal: AbortSignal, paymentsOnly: boolean) {
   while (!signal.aborted) {
     try {
       const { telegramInbox } = await database();
       const pending = await telegramInbox.findOne(
-        {},
+        paymentsOnly
+          ? {
+              $or: paymentMessages,
+              $nor: [{ retryAt: { $gt: new Date() } }],
+            }
+          : { $nor: paymentMessages },
         { sort: { updateId: 1 } },
       );
       if (pending) {
         try {
           await telegramUpdate(pending.body);
         } catch (error) {
-          if (!(error instanceof ZodError)) throw error;
-          console.error("Unsupported Telegram update skipped", {
-            updateId: pending.updateId,
-          });
+          if (error instanceof ZodError) {
+            console.error("Unsupported Telegram update skipped", {
+              updateId: pending.updateId,
+            });
+          } else if (paymentsOnly) {
+            const retryAfter =
+              error instanceof TelegramDeliveryError ? error.retryAfter : 5;
+            await telegramInbox.updateOne(
+              { _id: pending._id },
+              { $set: { retryAt: new Date(Date.now() + retryAfter * 1000) } },
+            );
+            console.error("Telegram payment update will be retried", {
+              updateId: pending.updateId,
+            });
+            continue;
+          } else {
+            throw error;
+          }
         }
         await telegramInbox.deleteOne({ _id: pending._id });
         continue;
@@ -115,13 +141,23 @@ async function pollUpdates(signal: AbortSignal, state: { ready: boolean }) {
         ),
       );
       state.ready = true;
+      // Start pre-checkout replies before any inbox writes in this batch.
+      const checkouts = new Map(
+        updates
+          .filter((update) => "pre_checkout_query" in update)
+          .map((update) => [
+            update.update_id,
+            Promise.allSettled([telegramUpdate(update)]),
+          ] as const),
+      );
       for (const update of updates) {
         if (signal.aborted) break;
         try {
-          if ("pre_checkout_query" in update) {
-            try {
-              await telegramUpdate(update);
-            } catch (error) {
+          const checkout = checkouts.get(update.update_id);
+          if (checkout) {
+            const [result] = await checkout;
+            if (result.status === "rejected") {
+              const error = result.reason;
               // An expired checkout is permanently rejected by Telegram.
               if (!(
                 error instanceof TelegramDeliveryError && error.code === 400

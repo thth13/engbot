@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { CoachApp } from "@/components/coach-app";
 import { Uzerz } from "@/components/uzerz";
 import { HomeEntry } from "@/components/home-entry";
@@ -11,10 +11,10 @@ export default async function Page({
   params: Promise<{ page?: string[] }>;
 }) {
   const path = (await params).page?.join("/") || "home";
+  if (path === "chat") redirect(TELEGRAM_BOT_URL);
   if (
     ![
       "home",
-      "chat",
       "mistakes",
       "vocabulary",
       "practice",

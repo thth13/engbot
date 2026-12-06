@@ -94,6 +94,7 @@ export async function database() {
       _id: string;
       updateId: number;
       body: unknown;
+      retryAt?: Date;
     }>("telegramInbox"),
     notifications: db.collection<{ _id: string; createdAt: Date }>(
       "adminNotifications",
@@ -119,6 +120,21 @@ export async function database() {
       audio?: import("mongodb").Binary;
       createdAt: Date;
     }>("voiceReplies"),
+    translationSources: db.collection<{
+      _id: string;
+      userId: string;
+      text: string;
+      createdAt: Date;
+    }>("translationSources"),
+    translations: db.collection<{
+      _id: string;
+      userId: string;
+      language: string;
+      translation?: string;
+      owner?: string;
+      leaseUntil?: Date;
+      createdAt: Date;
+    }>("messageTranslations"),
     updates: db.collection<{
       _id: string;
       status: string;

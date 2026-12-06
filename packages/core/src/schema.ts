@@ -14,6 +14,7 @@ export const settingsSchema = z.object({
     "Improve grammar",
     "Expand vocabulary",
   ]),
+  practiceSituation: z.string().trim().max(200).optional(),
   interests: z.string().trim().max(300),
   dailyGoal: z.number().int().min(5).max(60),
   timezone: z.string().refine((v) => {
@@ -35,7 +36,21 @@ export const botScheduleSchema = z.object({
 });
 export const correctionSchema = z.object({
   learnerProfile: learnerProfileSchema.optional(),
-  reply: z.string().min(1).max(600),
+  reply: z.string().min(1).max(4000),
+  lesson: z
+    .object({
+      id: z.string(),
+      title: z.string(),
+      step: z.number().int().min(0).max(6),
+      totalSteps: z.number().int().min(1).max(6),
+      kind: z.enum(["assessment", "lesson"]).optional(),
+      completed: z.boolean(),
+      correct: z.boolean(),
+    })
+    .optional(),
+  practiceAssigned: z
+    .object({ id: z.string().uuid(), topic: z.string() })
+    .optional(),
   corrected: z.string().max(3000),
   naturalVersion: z.string().max(3000),
   mistakes: z
@@ -76,6 +91,93 @@ export const exerciseSchema = z.object({
   explanation: z.string().min(1).max(1000),
 });
 export type ExerciseContent = z.infer<typeof exerciseSchema>;
+export const lessonPlanSchema = z.object({
+  title: z.string().min(1).max(100),
+  explanation: z.string().min(1).max(500),
+  example: z.string().min(1).max(200),
+  exercises: z
+    .array(
+      exerciseSchema.extend({
+        type: z.literal("free"),
+        prompt: z.string().min(1).max(400),
+        options: z.array(z.string().min(1).max(100)).max(0),
+        answer: z.string().min(1).max(200),
+        explanation: z.string().min(1).max(300),
+      }),
+    )
+    .length(3),
+  nextTopic: z.string().min(1).max(100),
+});
+export type LessonPlan = Omit<z.infer<typeof lessonPlanSchema>, "exercises"> & {
+  exercises: ExerciseContent[];
+};
+export const curriculumSchema = z.object({
+  englishLevel: learnerProfileSchema.shape.englishLevel,
+  summary: z.string().min(1).max(400),
+  strengths: z.array(z.string().min(1).max(160)).max(3),
+  lessons: z
+    .array(
+      z.object({
+        title: z.string().min(1).max(80),
+        objective: z.string().min(1).max(180),
+        reason: z.string().min(1).max(180),
+      }),
+    )
+    .min(4)
+    .max(8),
+});
+export type CurriculumProposal = z.infer<typeof curriculumSchema>;
+export interface LearningPath {
+  assessmentId: string;
+  createdAt: Date;
+  englishLevel: CurriculumProposal["englishLevel"];
+  summary: string;
+  strengths: string[];
+  lessons: (CurriculumProposal["lessons"][number] & {
+    id: string;
+    status: "upcoming" | "in_progress" | "completed";
+    completedAt?: Date;
+  })[];
+}
+export interface AssessmentAnswer {
+  type?: ExerciseContent["type"];
+  prompt: string;
+  skill: string;
+  answer: string;
+  correct: boolean;
+  assisted: boolean;
+  skipped: boolean;
+}
+export interface LessonState {
+  id: string;
+  revision: number;
+  kind?: "assessment" | "lesson";
+  curriculumLessonId?: string;
+  assessmentAnswers?: AssessmentAnswer[];
+  awaitingNativeLanguage?: boolean;
+  awaitingGoal?: boolean;
+  helped?: boolean;
+  plan: LessonPlan;
+  step: number;
+  correctAnswers: number;
+  attempts: number;
+  lastReply: string;
+  startedAt: Date;
+  completedAt?: Date;
+}
+export interface LessonContext {
+  title: string;
+  explanation: string;
+  exercise: ExerciseContent;
+  step: number;
+  attempts: number;
+  kind: "assessment" | "lesson";
+  assessmentAnswers: AssessmentAnswer[];
+  finalQuestion: boolean;
+  nextDiagnostic: ExerciseContent | null;
+  assisted: boolean;
+  recentPractice: { topic: string; correct: boolean; feedback: string }[];
+}
 export const gradeSchema = z.object({
   correct: z.boolean(),
   feedback: z.string().min(1).max(1000),
@@ -109,6 +211,8 @@ export interface BotDraft {
 }
 export interface BotReply {
   text: string;
+  translatable?: boolean;
+  replyToMessageId?: number;
   feedbackText?: string;
   introText?: string;
   voice?: boolean;
@@ -124,8 +228,12 @@ export interface User {
   _id: string;
   name: string;
   username?: string | null;
+  telegramLanguage?: string;
   settings: Settings | null;
+  profileAutoInitialized?: boolean;
   learnerProfile?: z.infer<typeof learnerProfileSchema> & { updatedAt: Date };
+  lesson?: LessonState;
+  learningPath?: LearningPath;
   xp: number;
   streak: number;
   longestStreak: number;
@@ -142,6 +250,7 @@ export interface User {
   trialNoticeLeaseUntil?: Date;
   bot?: {
     chatId: number;
+    navigationKeyboardVersion?: number;
     draft?: BotDraft;
     enabled?: boolean;
     hour?: number;
@@ -149,6 +258,10 @@ export interface User {
     lastPromptDay?: string;
     leaseUntil?: Date;
   };
+}
+export interface MessageTranslation {
+  text: string;
+  language: string;
 }
 export interface Review {
   stage: number;
@@ -190,7 +303,8 @@ export interface Exercise extends ExerciseContent {
   _id: string;
   userId: string;
   sourceId: string;
-  sourceType: "mistake" | "word";
+  sourceType: "mistake" | "word" | "lesson";
+  lessonTitle?: string;
   createdAt: Date;
   result?: { correct: boolean; feedback: string; answer: string };
   attemptedAt?: Date;
@@ -223,11 +337,39 @@ export interface AppData {
       createdAt: string;
     }[];
   };
-  user: Serialized<User>;
+  user: Omit<Serialized<User>, "lesson" | "learningPath"> & {
+    learningPath?: Omit<LearningPath, "createdAt" | "lessons"> & {
+      createdAt: string;
+      lessons: (Omit<LearningPath["lessons"][number], "completedAt"> & {
+        completedAt?: string;
+      })[];
+    };
+    lesson?: {
+      id: string;
+      title: string;
+      step: number;
+      completed: boolean;
+      kind: "assessment" | "lesson";
+      totalSteps: number;
+      awaitingNativeLanguage?: boolean;
+      awaitingGoal?: boolean;
+    };
+  };
   mistakes: Serialized<Mistake>[];
   words: Serialized<Word>[];
-  messages: Serialized<Message>[];
+  wordSuggestions: (Correction["words"][number] & {
+    messageId: string;
+    index: number;
+    saved: boolean;
+  })[];
   activity: Activity[];
   counts: { mistakes: number; words: number; due: number };
+  assignedPractice: {
+    id: string;
+    topic: string;
+    type: ExerciseContent["type"];
+    createdAt: string;
+  }[];
+  assignedPracticeCount: number;
   today: string;
 }

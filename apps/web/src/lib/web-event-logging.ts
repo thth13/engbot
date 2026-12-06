@@ -21,7 +21,6 @@ const schema = z.object({
   path: z.enum([
     "/",
     "/home",
-    "/chat",
     "/mistakes",
     "/vocabulary",
     "/practice",

@@ -17,6 +17,11 @@ export interface Payment {
   invoice_payload: string;
   telegram_payment_charge_id: string;
 }
+const legacyPlans = [
+  { days: 7, stars: 60 },
+  { days: 30, stars: 250 },
+];
+
 function paymentPack(
   userId: string,
   payment: Omit<Payment, "telegram_payment_charge_id">,
@@ -42,10 +47,7 @@ function legacyPlan(
   userId: string,
   payment: Omit<Payment, "telegram_payment_charge_id">,
 ) {
-  return [
-    { days: 7, stars: 60 },
-    { days: 30, stars: 250 },
-  ].find(
+  return legacyPlans.find(
     (plan) =>
       payment.currency === "XTR" &&
       payment.total_amount === plan.stars &&
@@ -91,8 +93,9 @@ export async function acceptPayment(userId: string, payment: Payment) {
   await ensureWallet(userId);
   const db = await database();
   const session = db.client.startSession();
+  let applied: boolean;
   try {
-    await session.withTransaction(async () => {
+    applied = await session.withTransaction(async () => {
       const existing = await db.payments.findOne(
         { _id: payment.telegram_payment_charge_id },
         { session },
@@ -106,7 +109,7 @@ export async function acceptPayment(userId: string, payment: Payment) {
             existing.invoicePayload !== payment.invoice_payload)
         )
           throw new HttpError(400, "Payment details mismatch.");
-        return;
+        return false;
       }
       const user = await db.users.findOne({ _id: userId }, { session });
       if (!user) throw new HttpError(404, "User not found.");
@@ -156,6 +159,7 @@ export async function acceptPayment(userId: string, payment: Payment) {
           { session },
         );
       }
+      return true;
     });
   } finally {
     await session.endSession();
@@ -168,13 +172,22 @@ export async function acceptPayment(userId: string, payment: Payment) {
     return {
       text: "This payment has already been refunded. Send /balance to check your current credits.",
     };
+  if (!applied)
+    return {
+      text: `This payment is already recorded. Available balance: ${formatPoints(user.balanceUnits || 0)} credits. Send /balance for details.`,
+    };
+  const premiumUntil = user.premiumUntil;
   return {
     text: pack
-      ? `Payment received! ${pack.points.toLocaleString("en-US")} credits added. Available balance: ${formatPoints(user.balanceUnits || 0)} credits.\n\nText reply: ${PRICES.text} credits. Send /text to use text replies, /voice for spoken replies, or /balance for prices and top-ups.`
-      : `Your previously purchased access is active until ${user.premiumUntil!.toISOString().slice(0, 10)} (UTC). New purchases now add credits; send /balance for details.`,
+      ? `Payment received! ${pack.points.toLocaleString("en-US")} credits added. Available balance: ${formatPoints(user.balanceUnits || 0)} credits.\n\nSend /text to use text replies, /voice for spoken replies, or /balance for prices and top-ups.`
+      : premiumUntil && premiumUntil > new Date()
+        ? `Your previously purchased access is active until ${premiumUntil.toISOString().slice(0, 10)} (UTC). New purchases now add credits; send /balance for details.`
+        : "This payment is already recorded. Send /balance to see your current credits and access.",
   };
 }
 export async function acceptRefund(userId: string, payment: Payment) {
+  const pack = paymentPack(userId, payment);
+  const legacy = legacyPlan(userId, payment);
   const db = await database();
   const session = db.client.startSession();
   try {
@@ -183,26 +196,48 @@ export async function acceptRefund(userId: string, payment: Payment) {
         { _id: payment.telegram_payment_charge_id },
         { session },
       );
+      const now = new Date();
+      if (!existing && (pack || legacy)) {
+        // A verified refund can arrive before the success update is processed.
+        // Reserve its charge ID so a later success cannot grant the purchase.
+        await db.payments.insertOne(
+          {
+            _id: payment.telegram_payment_charge_id,
+            userId,
+            amount: payment.total_amount,
+            currency: payment.currency,
+            invoicePayload: payment.invoice_payload,
+            createdAt: now,
+            refundedAt: now,
+            ...(pack ? { points: pack.points } : {}),
+          },
+          { session },
+        );
+        return;
+      }
       if (
         !existing ||
         existing.userId !== userId ||
         existing.currency !== payment.currency ||
-        existing.amount !== payment.total_amount
+        existing.amount !== payment.total_amount ||
+        (existing.invoicePayload
+          ? existing.invoicePayload !== payment.invoice_payload
+          : !legacy)
       )
         throw new HttpError(
           409,
           "Could not match this refund. Please use /paysupport.",
         );
       if (existing.refundedAt) return;
-      const now = new Date();
       if (existing.points) {
         const units = pointsToUnits(existing.points);
         // A spent/refunded pack can create debt; later top-ups first cover it.
-        await db.users.updateOne(
+        const updated = await db.users.updateOne(
           { _id: userId },
           { $inc: { balanceUnits: -units } },
           { session },
         );
+        if (!updated.matchedCount) throw new HttpError(404, "User not found.");
         await db.walletOperations.insertOne(
           {
             _id: `${userId}:refund:${payment.telegram_payment_charge_id}`,
@@ -216,22 +251,32 @@ export async function acceptRefund(userId: string, payment: Payment) {
           },
           { session },
         );
-      } else {
-        const legacy = legacyPlan(userId, payment);
-        const user = await db.users.findOne({ _id: userId }, { session });
-        if (legacy && user?.premiumUntil)
+      } else if (legacy && existing.premiumUntil) {
+        // Replay purchases by date so a refund from a previous access period
+        // cannot shorten a new period bought after the old one had expired.
+        const purchases = await db.payments
+          .find(
+            { userId, currency: "XTR", premiumUntil: { $exists: true } },
+            { session },
+          )
+          .sort({ createdAt: 1, premiumUntil: 1 })
+          .toArray();
+        let expiresAt: number | undefined;
+        for (const purchase of purchases) {
+          const plan = legacyPlans.find(
+            (item) => item.stars === purchase.amount,
+          );
+          if (!plan || !purchase.premiumUntil) continue;
+          const duration = plan.days * DAY;
+          expiresAt ??= purchase.premiumUntil.getTime() - duration;
+          if (purchase._id !== existing._id && !purchase.refundedAt)
+            expiresAt =
+              Math.max(expiresAt, purchase.createdAt.getTime()) + duration;
+        }
+        if (expiresAt !== undefined)
           await db.users.updateOne(
             { _id: userId },
-            {
-              $set: {
-                premiumUntil: new Date(
-                  Math.max(
-                    now.getTime(),
-                    user.premiumUntil.getTime() - legacy.days * DAY,
-                  ),
-                ),
-              },
-            },
+            { $set: { premiumUntil: new Date(expiresAt) } },
             { session },
           );
       }
@@ -245,6 +290,6 @@ export async function acceptRefund(userId: string, payment: Payment) {
     await session.endSession();
   }
   return {
-    text: "Your Stars payment was refunded and the purchased credits or access were removed. Send /balance to check your balance or /paysupport for help.",
+    text: "Your Stars refund was recorded. Send /balance to check your balance or /paysupport for help.",
   };
 }

@@ -13,7 +13,6 @@ import {
   BookOpen,
   ChartNoAxesCombined,
   Check,
-  ChevronLeft,
   ChevronRight,
   Flame,
   GraduationCap,
@@ -37,15 +36,15 @@ import {
   MAX_SPEECH_POINTS,
   formatPoints,
 } from "@engbot/core/pricing";
+import { TELEGRAM_BOT_URL, TELEGRAM_LESSON_URL } from "@/lib/telegram-bot";
 import { loadTelegramWebApp } from "@/lib/telegram-web-app";
 import { trackWebEvent } from "@/lib/telemetry";
 import { trackEvent } from "@/lib/track-event";
 import { Button, Empty, Meter, Pagination } from "./ui";
-import { LanguageSelect, languageLabel } from "./language-select";
+import { languageLabel } from "./language-select";
 const navigation = [
   { path: "/", key: "home", label: "Home", icon: House },
   { path: "/practice", key: "practice", label: "Practice", icon: Zap },
-  { path: "/chat", key: "chat", label: "Conversation", icon: MessageCircle },
   {
     path: "/mistakes",
     key: "mistakes",
@@ -265,7 +264,7 @@ export function CoachApp({ page }: { page: string }) {
           )}
         </div>
         <p className="gate-footer">
-          Conversation → your mistakes → personal practice
+          Telegram lessons → your mistakes → personal practice
         </p>
       </main>
     );
@@ -341,16 +340,14 @@ export function CoachApp({ page }: { page: string }) {
           </div>
         </header>
         <main id="main-content" className="main-content">
-          {!data.user.settings || page === "profile" ? (
+          {page === "profile" ? (
             <Profile data={data} reload={reload} bot={bot} />
           ) : page === "home" ? (
             <Dashboard data={data} />
-          ) : page === "chat" ? (
-            <Chat data={data} reload={reload} />
           ) : page === "mistakes" ? (
             <Mistakes data={data} />
           ) : page === "vocabulary" ? (
-            <Vocabulary data={data} />
+            <Vocabulary data={data} reload={reload} />
           ) : page === "practice" ? (
             <Practice reload={reload} data={data} />
           ) : (
@@ -362,7 +359,7 @@ export function CoachApp({ page }: { page: string }) {
         </footer>
       </div>
       <nav className="bottom-nav" aria-label="Mobile navigation">
-        {navigation.slice(0, 5).map((n) => (
+        {navigation.map((n) => (
           <Link
             key={n.key}
             href={n.path}
@@ -424,7 +421,8 @@ function Dashboard({ data }: { data: AppData }) {
         eyebrow="MORE CONFIDENT EACH TIME"
         title={`${data.user.name}, ready to continue?`}
       >
-        Your conversations become your learning plan. One small step for today.
+        Your Telegram lessons become your learning plan. One small step for
+        today.
       </Heading>
       <div className="dashboard-grid">
         <section className="hero-card">
@@ -440,15 +438,17 @@ function Dashboard({ data }: { data: AppData }) {
             <p>
               {data.counts.due
                 ? `${number(data.counts.due)} ${plural(data.counts.due, "exercise", "exercises")} to review. Revisit your mistakes before they become habits.`
-                : "Share how your day went. Your coach will spot what you do well and what needs practice."}
+                : "Continue your lesson in Telegram. Your coach will guide you and add exercises here."}
             </p>
-            <Link
-              className="button light"
-              href={data.counts.due ? "/practice" : "/chat"}
-            >
-              {data.counts.due ? "Start practicing" : "Start a conversation"}
-              <ArrowRight size={18} />
-            </Link>
+            {data.counts.due ? (
+              <Link className="button light" href="/practice">
+                Start practicing <ArrowRight size={18} />
+              </Link>
+            ) : (
+              <a className="button light" href={TELEGRAM_BOT_URL}>
+                Continue in Telegram <ArrowRight size={18} />
+              </a>
+            )}
           </div>
           <div className="hero-visual" aria-hidden="true">
             <span className="paper-label">A LITTLE BETTER, EVERY DAY</span>
@@ -597,10 +597,10 @@ function Dashboard({ data }: { data: AppData }) {
           ) : (
             <Empty
               title="Your progress starts here"
-              href="/chat"
-              label="Talk to your coach"
+              href={TELEGRAM_BOT_URL}
+              label="Open Telegram"
             >
-              Write a few sentences and we’ll save what needs practice.
+              Answer your coach in Telegram and we’ll save what needs practice.
             </Empty>
           )}
         </section>
@@ -644,44 +644,6 @@ const profileGoals = [
   ["Improve grammar", "Improve grammar"],
   ["Expand vocabulary", "Expand vocabulary"],
 ] as const;
-const onboardingQuestions = [
-  "What language should I use to explain mistakes?",
-  "Why are you learning English?",
-  "How should I reply to you in Telegram?",
-  "When should I start a conversation in Telegram?",
-];
-function OnboardingChoices<T extends string | number>({
-  options,
-  value,
-  onChange,
-}: {
-  options: readonly { value: T; label: string }[];
-  value: T;
-  onChange: (value: T) => void;
-}) {
-  return (
-    <div
-      className="onboarding-choices"
-      role="group"
-      aria-labelledby="onboarding-question"
-    >
-      {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          className="onboarding-choice"
-          aria-pressed={value === option.value}
-          onClick={() => onChange(option.value)}
-        >
-          <span>{option.label}</span>
-          <span className="onboarding-choice-mark" aria-hidden="true">
-            {value === option.value && <Check size={16} />}
-          </span>
-        </button>
-      ))}
-    </div>
-  );
-}
 function Wallet({
   data,
   bot,
@@ -852,21 +814,7 @@ function Profile({
   bot: string | null;
   reload: () => Promise<void>;
 }) {
-  const onboarding = !data.user.settings;
-  const [step, setStep] = useState(0);
-  const questionRef = useRef<HTMLHeadingElement>(null);
-  const loggedOnboardingStep = useRef<number | null>(null);
-  useEffect(() => {
-    if (onboarding) {
-      questionRef.current?.focus();
-      // LOGGING: the current unanswered web onboarding question.
-      if (loggedOnboardingStep.current !== step) {
-        loggedOnboardingStep.current = step;
-        trackWebEvent("web_onboarding_step", { step: step + 1 });
-      }
-    }
-  }, [step, onboarding]);
-  const draftKey = `engbot:profile:v4:${data.user._id}`;
+  const draftKey = `engbot:profile:v5:${data.user._id}`;
   const [form, setForm] = useState<ProfileForm>(() => {
     try {
       const raw = sessionStorage.getItem(draftKey);
@@ -874,9 +822,9 @@ function Profile({
         const restored = profileFormSchema.safeParse(JSON.parse(raw));
         if (restored.success)
           return {
+            practiceSituation: data.user.settings?.practiceSituation,
             ...restored.data,
             voicePricingVersion: 1,
-            timezone: "Asia/Kolkata",
             nativeLanguage: languageLabel(restored.data.nativeLanguage),
           };
       }
@@ -885,9 +833,8 @@ function Profile({
       ? {
           ...data.user.settings,
           voicePricingVersion: 1,
-          timezone: "Asia/Kolkata",
           replyMode:
-            (data.user.settings.replyMode ?? "voice") === "voice" &&
+            (data.user.settings.replyMode ?? "text") === "voice" &&
             (data.user.settings.voicePricingVersion === 1 ||
               data.wallet.legacyPremiumUntil)
               ? "voice"
@@ -898,7 +845,7 @@ function Profile({
           nativeLanguage: languageLabel(data.user.settings.nativeLanguage),
         }
       : {
-          nativeLanguage: "Ukrainian",
+          nativeLanguage: "Auto",
           voicePricingVersion: 1,
           englishLevel: "unknown",
           replyMode: "text",
@@ -906,17 +853,16 @@ function Profile({
           goal: "Speak confidently",
           interests: "",
           dailyGoal: 10,
-          timezone: "Asia/Kolkata",
+          timezone: "UTC",
         };
   });
   const savedForm = data.user.settings
     ? {
         ...data.user.settings,
         voicePricingVersion: 1 as const,
-        timezone: "Asia/Kolkata",
         nativeLanguage: languageLabel(data.user.settings.nativeLanguage),
         replyMode:
-          (data.user.settings.replyMode ?? "voice") === "voice" &&
+          (data.user.settings.replyMode ?? "text") === "voice" &&
           (data.user.settings.voicePricingVersion === 1 ||
             data.wallet.legacyPremiumUntil)
             ? "voice"
@@ -958,23 +904,17 @@ function Profile({
     if (busy) return;
     setError("");
     setSaved(false);
-    if (onboarding && step < onboardingQuestions.length - 1) {
-      if (
-        step === 0 &&
-        !settingsSchema.shape.nativeLanguage.safeParse(form.nativeLanguage)
-          .success
-      ) {
-        setError("Choose a language for explanations.");
-        ref.current?.querySelector<HTMLInputElement>("input")?.focus();
-        return;
-      }
-      setStep((current) => current + 1);
-      return;
-    }
     const valid = profileFormSchema.safeParse(form);
     if (!valid.success) {
-      setError("Choose an explanation language and check the other fields.");
-      ref.current?.querySelector<HTMLInputElement>("input")?.focus();
+      setError(valid.error.issues[0]?.message || "Check the profile fields.");
+      const field = valid.error.issues[0]?.path[0];
+      ref.current
+        ?.querySelector<HTMLInputElement>(
+          field === "timezone"
+            ? '[name="timezone"]'
+            : '[name="nativeLanguage"]',
+        )
+        ?.focus();
       return;
     }
     setBusy(true);
@@ -1013,397 +953,155 @@ function Profile({
         </select>
       </label>
       <p id="schedule-help" className="helper">
-        Times are in India Standard Time (IST), which also sets your practice
-        days. Daily messages arrive in Telegram after you start the bot. You can
-        turn them off anytime. Scheduled reminders are free and always sent as
-        text.
+        Times use {form.timezone || "your saved time zone"}, which also sets
+        your practice days. Reminders stay off until you choose a time. They
+        arrive in Telegram as text messages after you start the bot.
+      </p>
+      <label>
+        Time zone
+        <input
+          name="timezone"
+          value={form.timezone}
+          placeholder="For example: Europe/Kyiv"
+          aria-invalid={
+            !!error &&
+            !settingsSchema.shape.timezone.safeParse(form.timezone).success
+          }
+          aria-describedby="timezone-help profile-status"
+          onChange={(e) => setForm({ ...form, timezone: e.target.value })}
+        />
+      </label>
+      <p id="timezone-help" className="helper">
+        Use a time zone such as Europe/Kyiv or Asia/Kolkata. New accounts use
+        UTC until you choose your time zone.
       </p>
     </>
   );
   return (
     <>
-      <Heading
-        eyebrow={
-          data.user.settings ? "YOUR PREFERENCES" : "LET’S GET TO KNOW YOU"
-        }
-        title={
-          data.user.settings
-            ? "Make learning work for you"
-            : "Where shall we start?"
-        }
-      >
-        A few details will help your coach tailor explanations and exercises.
+      <Heading eyebrow="YOUR PREFERENCES" title="Make learning work for you">
+        These settings are optional. You can start a lesson right away.
       </Heading>
-      {!onboarding && <Wallet data={data} bot={bot} reload={reload} />}
+      <Wallet data={data} bot={bot} reload={reload} />
       <form
         ref={ref}
         className="panel profile-form"
         noValidate
         onSubmit={submit}
       >
-        {onboarding ? (
-          <>
-            <div className="onboarding-progress">
-              <span>
-                Step {step + 1} of {onboardingQuestions.length}
-              </span>
-              <Meter
-                value={((step + 1) / onboardingQuestions.length) * 100}
-                label={`Step ${step + 1} of ${onboardingQuestions.length}`}
-              />
-            </div>
-            <div className="onboarding-step" key={step}>
-              <h2 id="onboarding-question" ref={questionRef} tabIndex={-1}>
-                {onboardingQuestions[step]}
-              </h2>
-              {step === 0 && (
-                <LanguageSelect
-                  labelledBy="onboarding-question"
-                  describedBy="profile-status"
-                  invalid={!!error}
-                  value={form.nativeLanguage}
-                  onChange={(nativeLanguage) => {
-                    setForm({ ...form, nativeLanguage });
-                    setError("");
-                  }}
-                />
-              )}
-              {step === 1 && (
-                <OnboardingChoices
-                  options={profileGoals.map(([value, label]) => ({
-                    value,
-                    label,
-                  }))}
-                  value={form.goal}
-                  onChange={(goal) => setForm({ ...form, goal })}
-                />
-              )}
-              {step === 2 && (
-                <>
-                  <OnboardingChoices
-                    options={
-                      [
-                        {
-                          value: "text",
-                          label: `Text · ${PRICES.text} credits`,
-                        },
-                        {
-                          value: "voice",
-                          label: `Voice · +${PRICES.speech} credits/min`,
-                        },
-                      ] as const
-                    }
-                    value={form.replyMode || "text"}
-                    onChange={(replyMode) => setForm({ ...form, replyMode })}
-                  />
-                  <p className="helper">
-                    Text with corrections costs {PRICES.text} credits. Your
-                    voice adds {PRICES.transcription} credits/min; bot voice
-                    adds {PRICES.speech} credits/min, billed per started second.
-                    Spoken replies reserve up to {MAX_SPEECH_POINTS} extra
-                    credits; unused credits are returned. Web conversations stay
-                    in text. In Telegram, voice replies include a free Show text
-                    button. Text replies have no buttons below them.
-                  </p>
-                </>
-              )}
-              {step === 3 && scheduleFields}
-            </div>
-          </>
-        ) : (
-          <>
-            <label>
-              Language for explanations
-              <input
-                value={form.nativeLanguage}
-                maxLength={40}
-                aria-invalid={!!error && !form.nativeLanguage.trim()}
-                aria-describedby="profile-status"
-                onChange={(e) =>
-                  setForm({ ...form, nativeLanguage: e.target.value })
-                }
-              />
-            </label>
-            <p className="helper">
-              Your level is estimated gradually from your conversations. It is a
-              provisional writing estimate, not a language certificate.
-            </p>
-            <label>
-              Bot speaking
-              <select
-                aria-describedby="bot-speaking-help"
-                value={form.replyMode || "text"}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    replyMode: e.target.value as "text" | "voice",
-                  })
-                }
-              >
-                <option value="text">
-                  Text · {PRICES.text} credits per reply
-                </option>
-                <option value="voice">
-                  Voice · +{PRICES.speech} credits/min
-                </option>
-              </select>
-            </label>
-            <p className="helper" id="bot-speaking-help">
-              Your default reply format in Telegram, whether you send text or
-              voice. Text replies have no buttons; voice replies include Show
-              text for free. Web conversations stay in text. Text analysis:{" "}
-              {PRICES.text} credits. Incoming voice: +{PRICES.transcription}{" "}
-              credits/min. Bot voice: +{PRICES.speech} credits/min, up to{" "}
-              {MAX_SPEECH_POINTS} extra credits per reply. Audio is billed per
-              started second; unused reserved credits are returned. Saving
-              enables the selected reply format at these rates.
-            </p>
-            {scheduleFields}
-            <label>
-              Why you’re learning English
-              <select
-                value={form.goal}
-                onChange={(e) =>
-                  setForm({ ...form, goal: e.target.value as Settings["goal"] })
-                }
-              >
-                {profileGoals.map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              What are you interested in?
-              <input
-                placeholder="For example: technology, music, travel"
-                value={form.interests}
-                maxLength={300}
-                onChange={(e) =>
-                  setForm({ ...form, interests: e.target.value })
-                }
-              />
-            </label>
-            <p className="helper">
-              Interests are optional. Your coach also learns what you enjoy from
-              your conversations.
-            </p>
-          </>
-        )}
+        <label>
+          Language for explanations
+          <input
+            name="nativeLanguage"
+            value={form.nativeLanguage}
+            maxLength={40}
+            aria-invalid={
+              !!error &&
+              !settingsSchema.shape.nativeLanguage.safeParse(
+                form.nativeLanguage,
+              ).success
+            }
+            aria-describedby="profile-status"
+            onChange={(e) =>
+              setForm({ ...form, nativeLanguage: e.target.value })
+            }
+          />
+        </label>
+        <p className="helper">
+          Use Auto to let your coach choose explanations from the language you
+          use. Your writing level is estimated gradually from your answers.
+          Message translations use this language, or your Telegram language when
+          Auto is selected.
+        </p>
+        <label>
+          Bot speaking
+          <select
+            aria-describedby="bot-speaking-help"
+            value={form.replyMode || "text"}
+            onChange={(e) =>
+              setForm({
+                ...form,
+                replyMode: e.target.value as "text" | "voice",
+              })
+            }
+          >
+            <option value="text">Text · {PRICES.text} credits per reply</option>
+            <option value="voice">Voice · +{PRICES.speech} credits/min</option>
+          </select>
+        </label>
+        <p className="helper" id="bot-speaking-help">
+          Your default reply format in Telegram, whether you send text or voice.
+          Voice replies include Show text. Voice charges are added to the text
+          reply rate. Incoming voice: +{PRICES.transcription} credits/min.
+          Outgoing voice reserves up to {MAX_SPEECH_POINTS} extra credits per
+          reply. Audio is billed per started second; unused reserved credits are
+          returned. Saving enables the selected reply format at these rates.
+        </p>
+        {scheduleFields}
+        <label>
+          Why you’re learning English
+          <select
+            value={form.goal}
+            onChange={(e) =>
+              setForm({
+                ...form,
+                goal: e.target.value as Settings["goal"],
+                practiceSituation: "",
+              })
+            }
+          >
+            {profileGoals.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Situation or phrase to practise
+          <input
+            placeholder="For example: ask a client to move a deadline"
+            value={form.practiceSituation ?? ""}
+            maxLength={200}
+            onChange={(e) => setForm({ ...form, practiceSituation: e.target.value })}
+          />
+        </label>
+        <label>
+          What are you interested in?
+          <input
+            placeholder="For example: technology, music, travel"
+            value={form.interests}
+            maxLength={300}
+            onChange={(e) => setForm({ ...form, interests: e.target.value })}
+          />
+        </label>
+        <p className="helper">
+          Interests are optional. Your coach also learns what you enjoy from
+          your conversations.
+        </p>
         <div id="profile-status" className="form-status" role="status">
           {error ? (
             <span className="error">{error}</span>
           ) : saved ? (
-            "Profile saved. You’re ready to start a conversation."
+            "Profile saved. You’re ready to continue your lesson."
           ) : dirty && data.user.settings ? (
             "You have unsaved changes."
           ) : (
             ""
           )}
         </div>
-        <div className={onboarding ? "onboarding-actions" : undefined}>
-          {onboarding && step > 0 && (
-            <Button
-              type="button"
-              className="secondary"
-              disabled={busy}
-              onClick={() => {
-                setError("");
-                setStep((current) => current - 1);
-              }}
-            >
-              <ChevronLeft size={17} />
-              Back
-            </Button>
-          )}
+        <div>
           <Button busy={busy} type="submit">
-            {onboarding
-              ? step === onboardingQuestions.length - 1
-                ? "Start learning"
-                : "Next"
-              : "Save profile"}
+            Save profile
             <ArrowRight size={17} />
           </Button>
         </div>
         {saved && (
-          <Link className="text-link" href="/chat">
-            Go to conversation →
-          </Link>
+          <a className="text-link" href={TELEGRAM_BOT_URL}>
+            Continue in Telegram →
+          </a>
         )}
       </form>
-    </>
-  );
-}
-function Chat({
-  data,
-  reload,
-}: {
-  data: AppData;
-  reload: () => Promise<void>;
-}) {
-  const [text, setText] = useState(""),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
-    [saving, setSaving] = useState("");
-  const request = useRef<{ text: string; id: string } | null>(null);
-  const bottom = useRef<HTMLDivElement>(null);
-  const input = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "nearest" });
-  }, [data.messages.length]);
-  async function send(e: FormEvent) {
-    e.preventDefault();
-    if (busy) return;
-    if (!text.trim()) {
-      setError("Write at least one sentence.");
-      input.current?.focus();
-      return;
-    }
-    setBusy(true);
-    setError("");
-    if (request.current?.text !== text)
-      request.current = { text, id: crypto.randomUUID() };
-    try {
-      await api("chat", { text, requestId: request.current.id });
-      await reload();
-      setText("");
-      request.current = null;
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function save(messageId: string, index: number) {
-    if (saving) return;
-    setSaving(`${messageId}:${index}`);
-    setError("");
-    try {
-      await api("vocabulary", { messageId, index });
-      await reload();
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setSaving("");
-    }
-  }
-  return (
-    <>
-      <Heading eyebrow="TALK TO YOUR COACH" title="Just start talking.">
-        How was your day? Write what you can and we’ll work through it together.
-      </Heading>
-      <section className="chat-panel panel">
-        <div className="coach-label">
-          <span className="coach-icon">
-            <Sparkles size={20} />
-          </span>
-          <div>
-            <strong>English Coach</strong>
-            <small>Brief explanations. Natural conversation.</small>
-          </div>
-        </div>
-        <div className="messages">
-          {!data.messages.length && (
-            <div className="assistant-message">
-              <span className="message-label">COACH</span>
-              <p>Hi! Tell me a little about your day. What did you do today?</p>
-              <span className="helper">You can start with “Today I…”</span>
-            </div>
-          )}
-          {data.messages.map((m) => (
-            <div className="message-pair" key={m._id}>
-              <div className="user-message">
-                <span className="message-label">YOU</span>
-                <p>{m.text}</p>
-              </div>
-              <div className="assistant-message">
-                <span className="message-label">COACH</span>
-                <p>{m.analysis.reply}</p>
-                {m.analysis.mistakes.length > 0 && (
-                  <div className="corrections">
-                    <span className="tag">LET’S MAKE IT A LITTLE BETTER</span>
-                    {m.analysis.mistakes.slice(0, 3).map((c, i) => (
-                      <div key={i}>
-                        <p>
-                          <del>{c.wrong}</del> <ArrowRight size={15} />{" "}
-                          <strong>{c.correct}</strong>
-                        </p>
-                        <small>{c.explanation}</small>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {m.analysis.naturalVersion &&
-                  m.analysis.naturalVersion !== m.analysis.corrected && (
-                    <p className="natural">
-                      <Sparkles size={15} /> {m.analysis.naturalVersion}
-                    </p>
-                  )}
-                {m.analysis.words.length > 0 && (
-                  <div className="learn-words">
-                    {m.analysis.words.map((word, i) => {
-                      const saved = data.words.some(
-                        (w) => w.word.toLowerCase() === word.word.toLowerCase(),
-                      );
-                      return (
-                        <Button
-                          key={i}
-                          className="secondary small"
-                          disabled={saved || !!saving}
-                          busy={saving === `${m._id}:${i}`}
-                          onClick={() => void save(m._id, i)}
-                        >
-                          {saved ? <Check size={14} /> : <Plus size={14} />}{" "}
-                          {word.word}
-                        </Button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-          ))}
-          {busy && (
-            <p className="muted" role="status">
-              Your coach is thinking…
-            </p>
-          )}
-          <div ref={bottom} />
-        </div>
-        <form className="composer" noValidate onSubmit={send}>
-          <label className="sr-only" htmlFor="message">
-            Message in English
-          </label>
-          <textarea
-            ref={input}
-            id="message"
-            rows={3}
-            maxLength={2000}
-            className="resize-none"
-            value={text}
-            aria-describedby="chat-status"
-            placeholder="Tell me about your day…"
-            onChange={(e) => setText(e.target.value)}
-          />
-          <Button type="submit" busy={busy}>
-            <Send size={17} />
-            <span>
-              Send ·{" "}
-              {data.wallet.legacyPremiumUntil
-                ? "included"
-                : `${PRICES.text} credits`}
-            </span>
-          </Button>
-        </form>
-        <div id="chat-status" className="form-status" role="status">
-          {error ? (
-            <span className="error">{error}</span>
-          ) : (
-            "10 XP per message · AI can make mistakes"
-          )}
-        </div>
-      </section>
     </>
   );
 }
@@ -1513,11 +1211,11 @@ function Mistakes({ data }: { data: AppData }) {
                 ? "No mistakes in this category"
                 : "A fresh page for now"
             }
-            href="/chat"
-            label="Start a conversation"
+            href={TELEGRAM_BOT_URL}
+            label="Open Telegram"
           >
-            Talk to your coach and significant mistakes will appear here
-            automatically.
+            Talk to your coach in Telegram and significant mistakes will appear
+            here automatically.
           </Empty>
         </section>
       ) : (
@@ -1571,7 +1269,94 @@ function Mistakes({ data }: { data: AppData }) {
     </>
   );
 }
-function Vocabulary({ data }: { data: AppData }) {
+function SuggestedWords({
+  data,
+  reload,
+}: {
+  data: AppData;
+  reload: () => Promise<void>;
+}) {
+  const [page, setPage] = useState(0);
+  const [saving, setSaving] = useState("");
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState("");
+  const suggestions = data.wordSuggestions;
+  const currentPage = Math.min(
+    page,
+    Math.max(0, Math.ceil(suggestions.length / 6) - 1),
+  );
+  async function save(messageId: string, index: number, word: string) {
+    if (saving) return;
+    setSaving(`${messageId}:${index}`);
+    setError("");
+    setSaved("");
+    try {
+      await api("vocabulary", { messageId, index });
+      await reload();
+      setSaved(`${word} added to your vocabulary.`);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setSaving("");
+    }
+  }
+  if (!suggestions.length) return null;
+  return (
+    <details className="panel word-suggestions">
+      <summary>Words from your Telegram lessons ({suggestions.length})</summary>
+      <p className="helper">
+        Save useful words from your recent lessons for later review.
+      </p>
+      <div className="word-grid">
+        {suggestions.slice(currentPage * 6, currentPage * 6 + 6).map((word) => (
+          <article
+            className="panel word-card"
+            key={`${word.messageId}:${word.index}`}
+          >
+            <div className="section-heading">
+              <h2>{word.word}</h2>
+            </div>
+            <p className="translation" dir="auto">
+              {word.translation}
+            </p>
+            <p className="muted">{word.definition}</p>
+            <blockquote>{word.example}</blockquote>
+            <Button
+              className="secondary small"
+              disabled={word.saved || !!saving}
+              busy={saving === `${word.messageId}:${word.index}`}
+              aria-label={`${word.saved ? "Saved" : "Save"} ${word.word}`}
+              aria-describedby="word-save-status"
+              onClick={() => void save(word.messageId, word.index, word.word)}
+            >
+              {word.saved ? <Check size={14} /> : <Plus size={14} />}
+              {word.saved ? "Saved" : "Save word"}
+            </Button>
+          </article>
+        ))}
+      </div>
+      {suggestions.length > 6 && (
+        <Pagination
+          page={currentPage}
+          count={suggestions.length}
+          pageSize={6}
+          setPage={setPage}
+          busy={!!saving}
+        />
+      )}
+      <div id="word-save-status" className="form-status" role="status">
+        {error ? <span className="error">{error}</span> : saved}
+      </div>
+    </details>
+  );
+}
+function Vocabulary({
+  data,
+  reload,
+}: {
+  data: AppData;
+  reload: () => Promise<void>;
+}) {
   const [filter, setFilter] = useFilter();
   const [page, setPage] = useState(0);
   const items = data.words.filter((w) =>
@@ -1587,8 +1372,10 @@ function Vocabulary({ data }: { data: AppData }) {
         eyebrow="WORDS FROM YOUR LIFE"
         title="Your words. Your vocabulary."
       >
-        Save words from conversations with “+” and review them when they’re due.
+        Save words from your Telegram lessons here and review them when they’re
+        due.
       </Heading>
+      <SuggestedWords data={data} reload={reload} />
       <div className="toolbar">
         <Filters
           values={["All", "Due today", "Mastered"]}
@@ -1607,11 +1394,17 @@ function Vocabulary({ data }: { data: AppData }) {
       {!items.length ? (
         <section className="panel">
           <Empty
-            title="No words here yet"
-            href="/chat"
-            label="Go to conversation"
+            title={
+              data.words.length
+                ? "No words in this filter"
+                : "No saved words yet"
+            }
+            href={data.wordSuggestions.length ? undefined : TELEGRAM_BOT_URL}
+            label="Open Telegram"
           >
-            Add useful words from your coach’s replies to your vocabulary.
+            {data.wordSuggestions.length
+              ? "Open the word suggestions above to save words from your Telegram lessons."
+              : "Take a lesson in Telegram. Suggested words will appear here for you to save."}
           </Empty>
         </section>
       ) : (
@@ -1656,6 +1449,10 @@ interface Task {
   type: "translation" | "gap" | "fix" | "choice" | "free";
   prompt: string;
   options: string[];
+  sourceType: "mistake" | "word" | "lesson";
+  topic?: string;
+  checkCost: number;
+  result?: { correct: boolean; feedback: string; answer: string };
 }
 function Practice({
   reload,
@@ -1664,44 +1461,72 @@ function Practice({
   reload: () => Promise<void>;
   data: AppData;
 }) {
-  const [task, setTask] = useState<Task | null>(null),
-    [answer, setAnswer] = useState(""),
-    [result, setResult] = useState<{
-      correct: boolean;
-      feedback: string;
-      answer: string;
-    } | null>(null),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
+  const [task, setTask] = useState<Task | null>(null);
+  const [answer, setAnswer] = useState("");
+  const [result, setResult] = useState<Task["result"]>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [opening, setOpening] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
-  const practiceRequest = useRef<string | null>(null);
-  async function start() {
+  const taskHeading = useRef<HTMLHeadingElement>(null);
+  const practiceRequest = useRef<{ key: string; id: string } | null>(null);
+  const answerDrafts = useRef(new Map<string, string>());
+  const [planPage, setPlanPage] = useState(0);
+  const path = data.user.learningPath;
+  const remaining = data.assignedPractice.filter(
+    (item) => !result || item.id !== task?.id,
+  );
+  const completedLessons =
+    path?.lessons.filter((item) => item.status === "completed").length || 0;
+  const [linkedExercise] = useState(() => {
+    if (typeof window === "undefined") return null;
+    const params = new URLSearchParams(window.location.search);
+    return params.get("source") === "lesson" ? params.get("id") : null;
+  });
+  useEffect(() => {
+    if (task) taskHeading.current?.focus();
+  }, [task]);
+  async function start(
+    sourceType: "lesson" | "mistake" | "word",
+    sourceId?: string,
+  ) {
     if (busy) return;
     setBusy(true);
+    setOpening(sourceId || sourceType);
     setError("");
+    const key = `${sourceType}:${sourceId || "next"}`;
+    if (task && !result) answerDrafts.current.set(task.id, answer);
+    if (practiceRequest.current?.key !== key)
+      practiceRequest.current = { key, id: crypto.randomUUID() };
     try {
-      practiceRequest.current ??= crypto.randomUUID();
-      const params = new URLSearchParams(window.location.search);
-      setTask(
-        await api<Task>("practice", {
-          requestId: practiceRequest.current,
-          sourceType:
-            params.get("source") === "word" ||
-            (!params.get("source") && data.counts.mistakes === 0)
-              ? "word"
-              : "mistake",
-          sourceId: params.get("id") || undefined,
-        }),
-      );
+      const next = await api<Task>("practice", {
+        requestId: practiceRequest.current.id,
+        sourceType,
+        sourceId,
+      });
+      setTask(next);
       practiceRequest.current = null;
-      setResult(null);
-      setAnswer("");
+      setResult(next.result);
+      setAnswer(next.result ? "" : answerDrafts.current.get(next.id) || "");
       await reload();
     } catch (e) {
       setError(errorText(e));
     } finally {
       setBusy(false);
+      setOpening("");
     }
+  }
+  function startReview() {
+    const params = new URLSearchParams(window.location.search);
+    const source = params.get("source");
+    void start(
+      source === "word" || (source !== "mistake" && data.counts.mistakes === 0)
+        ? "word"
+        : "mistake",
+      source === "word" || source === "mistake"
+        ? params.get("id") || undefined
+        : undefined,
+    );
   }
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -1715,6 +1540,7 @@ function Practice({
     setError("");
     try {
       setResult(await api("practice/answer", { id: task.id, answer }));
+      answerDrafts.current.delete(task.id);
       await reload();
     } catch (e) {
       setError(errorText(e));
@@ -1725,31 +1551,192 @@ function Practice({
   return (
     <>
       <Heading
-        eyebrow="PERSONAL PRACTICE"
-        title="Another try. A little better."
+        eyebrow="YOUR LEARNING PATH"
+        title="Learn with Alex. Put it into practice."
       >
-        Exercises based on your mistakes and words. Learn at your pace, with
-        just the theory you need.
+        Your introductory conversation in Telegram shapes the lessons. Your
+        teacher adds exercises here as you learn.
       </Heading>
+      <section
+        className="panel lesson-plan"
+        aria-labelledby="lesson-plan-title"
+      >
+        <div className="section-heading">
+          <h2 id="lesson-plan-title">Your lesson plan</h2>
+          {path && (
+            <span className="tag">
+              {completedLessons}/{path.lessons.length} lessons discussed
+            </span>
+          )}
+        </div>
+        {path ? (
+          <>
+            <p>{path.summary}</p>
+            <p className="helper">
+              {path.englishLevel === "unknown"
+                ? "We will adjust the starting level as you share more independent answers."
+                : `Starting writing-level estimate: ${path.englishLevel}.`}
+            </p>
+            {path.strengths.length > 0 && (
+              <p>
+                <strong>Already working: </strong>
+                {path.strengths.join("; ")}
+              </p>
+            )}
+            <ol className="lesson-plan-list" start={planPage * 8 + 1}>
+              {path.lessons
+                .slice(planPage * 8, planPage * 8 + 8)
+                .map((lesson) => (
+                  <li key={lesson.id}>
+                    <div className="section-heading">
+                      <h3>{lesson.title}</h3>
+                      <span className="tag">
+                        {lesson.status === "completed"
+                          ? "Discussed"
+                          : lesson.status === "in_progress"
+                            ? "In progress"
+                            : "Up next"}
+                      </span>
+                    </div>
+                    <p>{lesson.objective}</p>
+                    <p className="helper">{lesson.reason}</p>
+                  </li>
+                ))}
+            </ol>
+            {path.lessons.length > 8 && (
+              <Pagination
+                page={planPage}
+                count={path.lessons.length}
+                pageSize={8}
+                setPage={setPlanPage}
+              />
+            )}
+            <p className="helper">
+              Lessons take place in Telegram; practice is completed below. Send
+              /lesson for your next topic.
+            </p>
+          </>
+        ) : (
+          <>
+            <p>
+              First, take a short introductory lesson in Telegram. Your answers
+              and your learning goal will shape the situations you practise.
+            </p>
+            {data.user.lesson?.kind === "assessment" && (
+              <p className="helper">
+                {data.user.lesson.awaitingNativeLanguage
+                  ? "Choose the language your teacher should use for explanations."
+                  : data.user.lesson.awaitingGoal
+                    ? "Choose a learning goal in Telegram, or describe a situation you want to practise."
+                  : `${data.user.lesson.step} of ${data.user.lesson.totalSteps} introductory questions answered. Your progress is saved.`}
+              </p>
+            )}
+          </>
+        )}
+        <a className="button" href={TELEGRAM_LESSON_URL}>
+          {path
+            ? data.user.lesson && !data.user.lesson.completed
+              ? "Resume in Telegram"
+              : `Next lesson in Telegram${data.wallet.legacyPremiumUntil ? "" : ` · ${PRICES.topic} credits`}`
+            : "Start in Telegram"}
+          <ArrowRight size={17} />
+        </a>
+      </section>
+      <section
+        className="panel assigned-practice"
+        aria-labelledby="assigned-practice-title"
+      >
+        <div className="section-heading">
+          <h2 id="assigned-practice-title">From your teacher</h2>
+          <span className="tag">{data.assignedPracticeCount} waiting</span>
+        </div>
+        <p className="helper">
+          Practice the topics you’ve discussed with your teacher. Your results
+          help shape the next lesson.
+        </p>
+        {!remaining.length && (
+          <p>
+            No exercises waiting. Continue your lesson with Alex to get focused
+            practice.
+          </p>
+        )}
+        {linkedExercise &&
+          !data.assignedPractice.some((item) => item.id === linkedExercise) && (
+            <Button
+              className="secondary"
+              disabled={busy}
+              busy={opening === linkedExercise}
+              onClick={() => void start("lesson", linkedExercise)}
+            >
+              Open linked exercise or saved result
+            </Button>
+          )}
+        <ul className="assigned-practice-list">
+          {remaining.map((item) => (
+            <li key={item.id}>
+              <div>
+                <strong>{item.topic}</strong>
+                <p className="helper">
+                  {
+                    {
+                      gap: "Fill in the gap",
+                      choice: "Choose an option",
+                      fix: "Correct a sentence",
+                      translation: "Translate or rephrase",
+                      free: "Write your own answer",
+                    }[item.type]
+                  }
+                </p>
+              </div>
+              <Button
+                className="secondary small"
+                disabled={busy}
+                busy={opening === item.id}
+                onClick={() => void start("lesson", item.id)}
+              >
+                {item.id === linkedExercise
+                  ? "Open linked exercise"
+                  : "Open exercise"}
+              </Button>
+            </li>
+          ))}
+        </ul>
+        {data.assignedPracticeCount > data.assignedPractice.length && (
+          <p className="helper">
+            Showing the first {data.assignedPractice.length} of{" "}
+            {data.assignedPracticeCount} exercises. More appear as you finish
+            these.
+          </p>
+        )}
+      </section>
       <section className="panel practice-panel">
         {!task ? (
           <>
             <span className="practice-icon">
               <Target size={32} />
             </span>
-            <h2>Practice what you’ll actually use</h2>
+            <h2>More practice from your mistakes and words</h2>
             <p>
-              Start with what’s due for review. Earn 20 XP for a correct answer
-              or 5 XP for trying. An exercise costs {PRICES.exercise} credits
-              and includes one answer check.
+              Generate a review exercise from your saved mistakes and words.
+              Each exercise includes one answer check.
             </p>
-            <Button busy={busy} onClick={() => void start()}>
-              Get an exercise ·{" "}
-              {data.wallet.legacyPremiumUntil
-                ? "included"
-                : `${PRICES.exercise} credits`}{" "}
-              <ArrowRight size={17} />
-            </Button>
+            {data.counts.mistakes + data.counts.words > 0 ? (
+              <Button
+                disabled={busy}
+                busy={busy && !opening.includes("-")}
+                onClick={startReview}
+              >
+                Get a review exercise
+                {!data.wallet.legacyPremiumUntil &&
+                  ` · ${PRICES.exercise} credits`}
+                <ArrowRight size={17} />
+              </Button>
+            ) : (
+              <p className="helper">
+                Your review bank will grow as you learn. Start with the
+                introductory conversation above.
+              </p>
+            )}
           </>
         ) : (
           <form noValidate onSubmit={submit}>
@@ -1764,7 +1751,10 @@ function Practice({
                 }[task.type]
               }
             </span>
-            <h2>{task.prompt}</h2>
+            {task.topic && <p className="helper">{task.topic}</p>}
+            <h2 ref={taskHeading} tabIndex={-1}>
+              {task.prompt}
+            </h2>
             {task.options.length ? (
               <fieldset disabled={busy || !!result}>
                 <legend>Your answer</legend>
@@ -1789,7 +1779,7 @@ function Practice({
                   className="resize-none"
                   maxLength={2000}
                   value={answer}
-                  disabled={!!result}
+                  disabled={busy || !!result}
                   onChange={(e) => setAnswer(e.target.value)}
                   aria-describedby="practice-status"
                 />
@@ -1801,22 +1791,42 @@ function Practice({
                 role="status"
               >
                 <strong>
-                  {result.correct ? "You got it! +20 XP" : "Good try. +5 XP"}
+                  {result.correct ? "Correct answer" : "Review this example"}
                 </strong>
                 <p>{result.feedback}</p>
                 <small>Example answer</small>
                 <p>{result.answer}</p>
-                <Button busy={busy} onClick={() => void start()} type="button">
-                  Next exercise ·{" "}
-                  {data.wallet.legacyPremiumUntil
-                    ? "included"
-                    : `${PRICES.exercise} credits`}{" "}
-                  <ArrowRight size={17} />
-                </Button>
+                {remaining.length > 0 ? (
+                  <Button
+                    busy={busy}
+                    onClick={() => void start("lesson", remaining[0].id)}
+                    type="button"
+                  >
+                    Open next assigned exercise
+                    <ArrowRight size={17} />
+                  </Button>
+                ) : (
+                  <Button
+                    className="secondary"
+                    disabled={busy}
+                    onClick={() => {
+                      setTask(null);
+                      setResult(undefined);
+                      setAnswer("");
+                    }}
+                    type="button"
+                  >
+                    Back to practice
+                  </Button>
+                )}
               </div>
             ) : (
               <Button busy={busy} type="submit">
-                Check answer <Check size={17} />
+                Check answer
+                {task.checkCost > 0 && !data.wallet.legacyPremiumUntil
+                  ? ` · ${task.checkCost} credits`
+                  : ""}
+                <Check size={17} />
               </Button>
             )}
           </form>
@@ -1824,9 +1834,9 @@ function Practice({
         <div id="practice-status" className="form-status" role="status">
           {error && <span className="error">{error}</span>}
         </div>
-        <Link className="text-link" href="/chat">
-          Back to conversation
-        </Link>
+        <a className="text-link" href={TELEGRAM_BOT_URL}>
+          Continue in Telegram
+        </a>
       </section>
     </>
   );
