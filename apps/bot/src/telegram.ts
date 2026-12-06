@@ -890,8 +890,7 @@ export async function telegramUpdate(body: unknown) {
       { _id: id },
       { $set: { status: "retry" }, $unset: { leaseUntil: "" } },
     );
-    throw error instanceof HttpError ||
-      (payment && error instanceof TelegramDeliveryError)
+    throw error instanceof HttpError || error instanceof TelegramDeliveryError
       ? error
       : new HttpError(502, "Could not process the Telegram message.");
   } finally {

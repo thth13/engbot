@@ -72,12 +72,12 @@ async function processInbox(signal: AbortSignal, paymentsOnly: boolean) {
     try {
       const { telegramInbox } = await database();
       const pending = await telegramInbox.findOne(
-        paymentsOnly
-          ? {
-              $or: paymentMessages,
-              $nor: [{ retryAt: { $gt: new Date() } }],
-            }
-          : { $nor: paymentMessages },
+        {
+          $and: [
+            paymentsOnly ? { $or: paymentMessages } : { $nor: paymentMessages },
+            { $nor: [{ retryAt: { $gt: new Date() } }] },
+          ],
+        },
         { sort: { updateId: 1 } },
       );
       if (pending) {
@@ -88,19 +88,17 @@ async function processInbox(signal: AbortSignal, paymentsOnly: boolean) {
             console.error("Unsupported Telegram update skipped", {
               updateId: pending.updateId,
             });
-          } else if (paymentsOnly) {
+          } else {
             const retryAfter =
               error instanceof TelegramDeliveryError ? error.retryAfter : 5;
             await telegramInbox.updateOne(
               { _id: pending._id },
               { $set: { retryAt: new Date(Date.now() + retryAfter * 1000) } },
             );
-            console.error("Telegram payment update will be retried", {
+            console.error("Telegram update will be retried", {
               updateId: pending.updateId,
             });
             continue;
-          } else {
-            throw error;
           }
         }
         await telegramInbox.deleteOne({ _id: pending._id });
