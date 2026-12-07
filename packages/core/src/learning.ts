@@ -18,6 +18,7 @@ import type {
   Exercise,
 } from "./schema";
 import {
+  lessonText,
   renderLessonStart,
   renderLessonExercise,
   renderLessonCompletion,
@@ -27,6 +28,8 @@ import {
   isCafeAssessment,
   isLegacyWelcome,
   assessmentIntroduction,
+  renderAssessmentQuestion,
+  renderAssessmentStart,
   renderAssessmentReply,
   buildLearningPath,
   renderLearningPath,
@@ -377,15 +380,16 @@ export async function analyze(
             settings.goal === "Speak confidently",
           lastReply: "",
         };
-        if (language && !next.awaitingGoal) {
-          next.plan = personalizeIntroduction(previous.plan, settings);
+        if (!language) {
+          next.lastReply =
+            "Which language should I use for explanations? You can type its name in your own language.";
+        } else if (next.awaitingGoal) {
+          next.lastReply = `Explanations in ${language}.\n\n${goalQuestion}`;
+        } else {
+          const selectedSettings = { ...settings, nativeLanguage: language };
+          next.plan = personalizeIntroduction(previous.plan, selectedSettings);
+          next.lastReply = renderAssessmentStart(next, selectedSettings);
         }
-        next.lastReply = renderAssessmentReply(
-          next,
-          language
-            ? `Explanations in ${language}.\n\n${next.awaitingGoal ? goalQuestion : next.plan.exercises[next.step].prompt}`
-            : "Which language should I use for explanations? You can type its name in your own language.",
-        );
         return {
           analysis: lessonCorrection(next),
           next,
@@ -404,7 +408,7 @@ export async function analyze(
         };
         if (preference) {
           next.plan = personalizeIntroduction(previous.plan, preference);
-          next.lastReply = renderAssessmentReply(next, next.plan.exercises[next.step].prompt);
+          next.lastReply = renderAssessmentStart(next, settings);
         } else {
           next.lastReply = goalQuestion;
         }
@@ -565,7 +569,9 @@ export async function analyze(
       next.lastReply = renderAssessmentReply(
         next,
         [
-          analysis.reply,
+          diagnostic && analysis.reply
+            ? `💬 ${lessonText(settings, "assessmentFeedback")}\n${analysis.reply}`
+            : analysis.reply,
           solution,
           next.completedAt
             ? diagnostic
@@ -574,7 +580,7 @@ export async function analyze(
                 : renderLearningPath(path!)
               : renderLessonCompletion(next, settings)
             : diagnostic
-              ? next.plan.exercises[next.step].prompt
+              ? renderAssessmentQuestion(next, settings)
               : renderLessonExercise(next.plan, next.step),
           assigned
             ? `I added an exercise on ${next.plan.title} to Practice in the app. Open /practice when you are ready.`

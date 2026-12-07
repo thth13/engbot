@@ -6,6 +6,10 @@ type LessonLanguage =
 const english = {
   lesson: "Lesson",
   example: "Example",
+  assessmentIntro:
+    "Let’s start with a short test to find your English level. I’ll use your answers to make a lesson plan for you.",
+  assessmentQuestion: "Question",
+  assessmentFeedback: "Feedback",
   completed: "Our lesson conversation is complete!",
   practised: "Today we worked on",
   nextTopicLabel: "Next topic",
@@ -22,6 +26,10 @@ const copy: Record<LessonLanguage, LessonCopy> = {
     ...english,
     lesson: "पाठ",
     example: "उदाहरण",
+    assessmentIntro:
+      "चलिए, एक छोटे से टेस्ट से आपका अंग्रेज़ी का स्तर जानें। आपके जवाबों के आधार पर मैं आपके लिए पढ़ाई की योजना बनाऊँगा।",
+    assessmentQuestion: "सवाल",
+    assessmentFeedback: "समझाइश",
     completed: "आज की बातचीत पूरी हुई!",
     practised: "आज हमने इसका अभ्यास किया",
     nextTopicLabel: "अगला विषय",
@@ -29,6 +37,9 @@ const copy: Record<LessonLanguage, LessonCopy> = {
   Hinglish: {
     ...english,
     lesson: "Lesson",
+    assessmentIntro:
+      "Chalo, ek short test se tumhara English level samajhte hain. Tumhare answers ke hisaab se main tumhare liye lesson plan banaunga.",
+    assessmentQuestion: "Sawaal",
     completed: "Aaj ka lesson poora hua!",
     practised: "Aaj humne yeh seekha",
     nextTopicLabel: "Agla topic",
@@ -37,6 +48,10 @@ const copy: Record<LessonLanguage, LessonCopy> = {
     ...english,
     lesson: "Урок",
     example: "Пример",
+    assessmentIntro:
+      "Начнём с короткого теста, чтобы определить твой уровень английского. По твоим ответам я составлю для тебя план занятий.",
+    assessmentQuestion: "Вопрос",
+    assessmentFeedback: "Пояснение",
     completed: "Обсуждение темы завершено!",
     practised: "Сегодня разобрали",
     nextTopicLabel: "Следующая тема",
@@ -45,6 +60,10 @@ const copy: Record<LessonLanguage, LessonCopy> = {
     ...english,
     lesson: "Урок",
     example: "Приклад",
+    assessmentIntro:
+      "Почнімо з короткого тесту, щоб визначити твій рівень англійської. За твоїми відповідями я складу для тебе план занять.",
+    assessmentQuestion: "Запитання",
+    assessmentFeedback: "Пояснення",
     completed: "Обговорення теми завершено!",
     practised: "Сьогодні розібрали",
     nextTopicLabel: "Наступна тема",

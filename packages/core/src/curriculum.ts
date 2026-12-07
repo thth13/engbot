@@ -3,7 +3,9 @@ import type {
   LearningPath,
   LessonPlan,
   LessonState,
+  Settings,
 } from "./schema";
+import { lessonText } from "./lessons";
 
 export const assessmentIntroduction =
   "Let’s find your starting point with six quick English questions. Tap an answer when choices appear, or reply in your own words. Then I’ll make your lesson plan.\n\n" +
@@ -89,8 +91,28 @@ export function introductoryLesson(): LessonPlan {
   };
 }
 
+const questionMarker = "❓ ";
+
+export function renderAssessmentQuestion(lesson: LessonState, settings: Settings) {
+  const { step, plan } = lesson;
+  const heading = `${questionMarker}${lessonText(settings, "assessmentQuestion")} ${step + 1}/${plan.exercises.length}`;
+  return `${heading}\n${plan.exercises[step].prompt}`;
+}
+
+export function renderAssessmentStart(lesson: LessonState, settings: Settings) {
+  return [
+    `📝 ${lessonText(settings, "assessmentIntro")}`,
+    renderAssessmentQuestion(lesson, settings),
+  ].join("\n\n");
+}
+
 export function renderAssessmentReply(lesson: LessonState, text: string) {
   if (lesson.kind !== "assessment" || lesson.awaitingNativeLanguage || lesson.awaitingGoal)
+    return text;
+  if (
+    !lesson.completedAt &&
+    (text.startsWith(questionMarker) || text.includes(`\n\n${questionMarker}`))
+  )
     return text;
   const total = lesson.plan.exercises.length;
   const current = Math.min(lesson.step + 1, total);
